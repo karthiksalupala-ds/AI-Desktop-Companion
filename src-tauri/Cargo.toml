@@ -1,0 +1,32 @@
+[package]
+name = "desktop-ai-pet"
+version = "0.1.0"
+description = "Autonomous AI Companion — 9-Layer Brain Architecture"
+authors = ["desktop-ai-pet"]
+edition = "2021"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+serde       = { version = "1",    features = ["derive"] }
+serde_json  = "1"
+tauri       = { version = "2",    features = [] }
+rand        = "0.8"
+chrono      = { version = "0.4",  features = ["serde"] }
+sysinfo     = "0.29"
+dirs        = "5"
+tokio = { version = "1.53.1", features = ["full"] }
+rodio = "0.19"
+msedge-tts = { version = "0.4.0", default-features = false, features = ["tokio-runtime"] }
+reqwest = { version = "0.13.4", features = ["json", "rustls"] }
+dotenvy = "0.15.7"
+notify = "6.1.1"
+windows = { version = "0.58", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_System_Threading", "Win32_UI_Input", "Win32_System_SystemInformation", "Win32_UI_Input_KeyboardAndMouse"] }
+warp = "0.3"
+tokio-stream = "0.1"
+futures-util = "0.3"
+
+[features]
+custom-protocol = ["tauri/custom-protocol"]
+

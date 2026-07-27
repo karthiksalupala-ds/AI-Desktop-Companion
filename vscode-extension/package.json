@@ -1,0 +1,39 @@
+{
+  "name": "desktop-ai-pet-extension",
+  "displayName": "Desktop AI Pet Extension",
+  "description": "Streams IDE context to the Desktop AI Pet",
+  "version": "0.1.0",
+  "publisher": "pet",
+  "engines": {
+    "vscode": "^1.80.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "activationEvents": [
+    "*"
+  ],
+  "main": "./out/extension.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "desktop-ai-pet.connect",
+        "title": "Connect to Desktop AI Pet"
+      }
+    ]
+  },
+  "scripts": {
+    "vscode:prepublish": "npm run compile",
+    "compile": "tsc -p ./",
+    "watch": "tsc -watch -p ./",
+    "pretest": "npm run compile && npm run lint"
+  },
+  "devDependencies": {
+    "@types/vscode": "^1.80.0",
+    "@types/ws": "^8.5.10",
+    "typescript": "^5.1.3"
+  },
+  "dependencies": {
+    "ws": "^8.13.0"
+  }
+}

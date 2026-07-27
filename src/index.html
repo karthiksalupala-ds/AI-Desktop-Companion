@@ -1,0 +1,1450 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Desktop AI Companion — 3D Animation Studio</title>
+    <style>
+      :root {
+        --bg-glass: rgba(18, 22, 32, 0.85);
+        --bg-glass-card: rgba(255, 255, 255, 0.07);
+        --bg-glass-hover: rgba(255, 255, 255, 0.14);
+        --accent: #4f46e5;
+        --accent-gradient: linear-gradient(135deg, #6366f1 0%, #a855f7 100%);
+        --text-bright: #f8fafc;
+        --text-muted: #94a3b8;
+        --border-glass: rgba(255, 255, 255, 0.12);
+        --shadow-elevation: 0 10px 30px -5px rgba(0, 0, 0, 0.5);
+      }
+
+      * { margin: 0; padding: 0; box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+      
+      html, body {
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background-color: transparent;
+        background: transparent;
+        user-select: none;
+      }
+
+      canvas {
+        display: block;
+        width: 100%;
+        height: 100%;
+        background: transparent;
+        cursor: grab;
+      }
+      canvas:active { cursor: grabbing; }
+
+      /* ─── Status Indicator Dot ─── */
+      #status-dot {
+        position: fixed;
+        right: 12px;
+        bottom: 12px;
+        width: 12px;
+        height: 12px;
+        border: 2px solid rgba(255, 255, 255, 0.9);
+        border-radius: 50%;
+        background: #6366f1;
+        z-index: 50;
+        box-shadow: 0 0 10px rgba(99, 102, 241, 0.6);
+        transition: all 400ms ease;
+        cursor: pointer;
+      }
+      #status-dot:hover { transform: scale(1.2); }
+
+      /* ─── Debug Log Overlay (F1) ─── */
+      #debug {
+        position: fixed;
+        top: 8px;
+        left: 8px;
+        color: #38bdf8;
+        font: 11px/1.4 "JetBrains Mono", monospace;
+        background: rgba(15, 23, 42, 0.92);
+        padding: 8px 12px;
+        border-radius: 8px;
+        border: 1px solid var(--border-glass);
+        z-index: 100;
+        max-height: 80%;
+        max-width: 320px;
+        overflow-y: auto;
+        pointer-events: none;
+        display: none;
+        box-shadow: var(--shadow-elevation);
+      }
+      #debug.show { display: block; }
+
+      /* ─── Floating Animation Studio Toggle Button ─── */
+      #palette-toggle-btn {
+        position: fixed;
+        top: 12px;
+        right: 12px;
+        z-index: 90;
+        background: var(--bg-glass);
+        backdrop-filter: blur(12px);
+        -webkit-backdrop-filter: blur(12px);
+        border: 1px solid var(--border-glass);
+        color: var(--text-bright);
+        padding: 8px 14px;
+        border-radius: 20px;
+        font-size: 12px;
+        font-weight: 600;
+        cursor: pointer;
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        box-shadow: var(--shadow-elevation);
+        transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+        opacity: 0;
+        pointer-events: none;
+      }
+      body:hover #palette-toggle-btn {
+        opacity: 0.85;
+        pointer-events: auto;
+      }
+      #palette-toggle-btn:hover {
+        opacity: 1;
+        background: var(--accent-gradient);
+        transform: translateY(-2px);
+        box-shadow: 0 6px 20px rgba(99, 102, 241, 0.4);
+      }
+
+      /* ─── Glassmorphism Animation Controller Modal ─── */
+      #anim-palette {
+        position: fixed;
+        top: 50px;
+        right: 12px;
+        width: 340px;
+        max-height: calc(100vh - 70px);
+        background: var(--bg-glass);
+        backdrop-filter: blur(16px);
+        -webkit-backdrop-filter: blur(16px);
+        border: 1px solid var(--border-glass);
+        border-radius: 16px;
+        z-index: 85;
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+        box-shadow: var(--shadow-elevation);
+        transition: opacity 0.3s ease, transform 0.3s ease;
+        opacity: 0;
+        pointer-events: none;
+        transform: translateY(-10px) scale(0.98);
+      }
+      #anim-palette.open {
+        opacity: 1;
+        pointer-events: auto;
+        transform: translateY(0) scale(1);
+      }
+
+      .palette-header {
+        padding: 14px 16px;
+        border-bottom: 1px solid var(--border-glass);
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        background: rgba(255, 255, 255, 0.03);
+      }
+      .palette-title {
+        font-size: 14px;
+        font-weight: 700;
+        color: var(--text-bright);
+        display: flex;
+        align-items: center;
+        gap: 6px;
+      }
+      .palette-count {
+        background: rgba(99, 102, 241, 0.25);
+        color: #818cf8;
+        font-size: 11px;
+        padding: 2px 8px;
+        border-radius: 12px;
+        font-weight: 600;
+      }
+
+      /* Controls & Search */
+      .palette-controls {
+        padding: 10px 14px;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        border-bottom: 1px solid var(--border-glass);
+      }
+      .search-box {
+        width: 100%;
+        background: var(--bg-glass-card);
+        border: 1px solid var(--border-glass);
+        border-radius: 8px;
+        padding: 8px 12px;
+        color: var(--text-bright);
+        font-size: 12px;
+        outline: none;
+        transition: border-color 0.2s ease;
+      }
+      .search-box:focus {
+        border-color: #6366f1;
+      }
+      
+      .category-tabs {
+        display: flex;
+        gap: 4px;
+        overflow-x: auto;
+        padding-bottom: 2px;
+        scrollbar-width: none;
+      }
+      .category-tabs::-webkit-scrollbar { display: none; }
+      .cat-tab {
+        background: var(--bg-glass-card);
+        border: 1px solid transparent;
+        color: var(--text-muted);
+        font-size: 11px;
+        padding: 5px 10px;
+        border-radius: 12px;
+        cursor: pointer;
+        white-space: nowrap;
+        transition: all 0.2s ease;
+      }
+      .cat-tab:hover {
+        color: var(--text-bright);
+        background: var(--bg-glass-hover);
+      }
+      .cat-tab.active {
+        background: var(--accent-gradient);
+        color: #fff;
+        font-weight: 600;
+      }
+
+      /* Active Playing Bar */
+      .active-bar {
+        padding: 8px 14px;
+        background: rgba(99, 102, 241, 0.15);
+        border-bottom: 1px solid var(--border-glass);
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        font-size: 11px;
+        color: var(--text-bright);
+      }
+      .active-anim-label {
+        font-weight: 600;
+        color: #a5b4fc;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        max-width: 180px;
+      }
+      .speed-slider {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 10px;
+        color: var(--text-muted);
+      }
+      .speed-slider input {
+        width: 60px;
+        accent-color: #6366f1;
+        cursor: pointer;
+      }
+
+      /* Animation Grid List */
+      .anim-grid {
+        flex: 1;
+        overflow-y: auto;
+        padding: 10px;
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 8px;
+        max-height: 380px;
+      }
+      .anim-grid::-webkit-scrollbar {
+        width: 4px;
+      }
+      .anim-grid::-webkit-scrollbar-thumb {
+        background: rgba(255, 255, 255, 0.2);
+        border-radius: 4px;
+      }
+
+      .anim-card {
+        background: var(--bg-glass-card);
+        border: 1px solid var(--border-glass);
+        border-radius: 10px;
+        padding: 8px 10px;
+        cursor: pointer;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        gap: 4px;
+        transition: all 0.2s ease;
+        text-align: left;
+      }
+      .anim-card:hover {
+        background: var(--bg-glass-hover);
+        border-color: rgba(99, 102, 241, 0.5);
+        transform: translateY(-1px);
+      }
+      .anim-card.active {
+        background: rgba(99, 102, 241, 0.25);
+        border-color: #6366f1;
+        box-shadow: 0 0 12px rgba(99, 102, 241, 0.3);
+      }
+      .anim-card-name {
+        font-size: 11px;
+        font-weight: 600;
+        color: var(--text-bright);
+        line-height: 1.3;
+      }
+      .anim-card-meta {
+        font-size: 9px;
+        color: var(--text-muted);
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+      }
+      .anim-card-badge {
+        font-size: 8px;
+        padding: 1px 5px;
+        border-radius: 6px;
+        background: rgba(255, 255, 255, 0.1);
+        text-transform: uppercase;
+        letter-spacing: 0.5px;
+      }
+
+      /* Footer Quick Actions */
+      .palette-footer {
+        padding: 10px 14px;
+        border-top: 1px solid var(--border-glass);
+        display: flex;
+        gap: 6px;
+        background: rgba(0, 0, 0, 0.2);
+      }
+      .quick-btn {
+        flex: 1;
+        background: var(--bg-glass-card);
+        border: 1px solid var(--border-glass);
+        color: var(--text-bright);
+        padding: 6px 0;
+        border-radius: 8px;
+        font-size: 11px;
+        font-weight: 600;
+        cursor: pointer;
+        text-align: center;
+        transition: all 0.2s ease;
+      }
+      .quick-btn:hover {
+        background: var(--bg-glass-hover);
+        border-color: #6366f1;
+      }
+
+      /* ─── Context Menu ─── */
+      #context-menu {
+        position: fixed;
+        z-index: 120;
+        background: var(--bg-glass);
+        backdrop-filter: blur(16px);
+        -webkit-backdrop-filter: blur(16px);
+        border: 1px solid var(--border-glass);
+        border-radius: 12px;
+        padding: 6px;
+        width: 180px;
+        box-shadow: var(--shadow-elevation);
+        display: none;
+      }
+      #context-menu.show { display: block; }
+      .menu-item {
+        padding: 8px 12px;
+        font-size: 12px;
+        color: var(--text-bright);
+        border-radius: 6px;
+        cursor: pointer;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        transition: background 0.15s ease;
+      }
+      .menu-item:hover {
+        background: var(--accent-gradient);
+      }
+      .menu-divider {
+        height: 1px;
+        background: var(--border-glass);
+        margin: 4px 0;
+      }
+
+      /* Toast Notification */
+      #toast {
+        position: fixed;
+        bottom: 20px;
+        left: 50%;
+        transform: translateX(-50%) translateY(20px);
+        background: rgba(15, 23, 42, 0.9);
+        border: 1px solid var(--border-glass);
+        color: #fff;
+        padding: 8px 16px;
+        border-radius: 20px;
+        font-size: 12px;
+        font-weight: 600;
+        z-index: 150;
+        pointer-events: none;
+        opacity: 0;
+        transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+        box-shadow: 0 4px 14px rgba(0, 0, 0, 0.4);
+      }
+      #toast.show {
+        opacity: 1;
+        transform: translateX(-50%) translateY(0);
+      }
+
+      /* ─── Brain HUD ─── */
+      #brain-hud {
+        position: fixed;
+        left: 12px;
+        bottom: 12px;
+        background: var(--bg-glass);
+        backdrop-filter: blur(14px);
+        -webkit-backdrop-filter: blur(14px);
+        border: 1px solid var(--border-glass);
+        border-radius: 12px;
+        padding: 8px 12px;
+        z-index: 60;
+        min-width: 160px;
+        box-shadow: var(--shadow-elevation);
+        display: none;
+        flex-direction: column;
+        gap: 6px;
+        transition: opacity 0.4s ease;
+        font-family: "JetBrains Mono", "Consolas", monospace;
+      }
+      #brain-hud.show {
+        display: flex;
+      }
+      #brain-hud-mood {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 11px;
+        font-weight: 700;
+        color: var(--text-bright);
+        border-bottom: 1px solid var(--border-glass);
+        padding-bottom: 6px;
+      }
+      #mood-icon { font-size: 14px; }
+      #mood-label { letter-spacing: 0.5px; }
+      #behavior-badge {
+        margin-left: auto;
+        font-size: 9px;
+        font-weight: 600;
+        padding: 2px 6px;
+        border-radius: 8px;
+        background: rgba(99, 102, 241, 0.25);
+        color: #a5b4fc;
+        letter-spacing: 0.3px;
+        text-transform: uppercase;
+      }
+      .need-row {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 9px;
+        color: var(--text-muted);
+      }
+      .need-label {
+        width: 54px;
+        flex-shrink: 0;
+        font-size: 9px;
+      }
+      .need-bar-bg {
+        flex: 1;
+        height: 4px;
+        background: rgba(255,255,255,0.08);
+        border-radius: 3px;
+        overflow: hidden;
+      }
+      .need-bar-fill {
+        height: 100%;
+        border-radius: 3px;
+        transition: width 1s ease;
+      }
+      .need-bar-fill.rest     { background: linear-gradient(90deg, #6366f1, #818cf8); }
+      .need-bar-fill.attention{ background: linear-gradient(90deg, #f59e0b, #fbbf24); }
+      .need-bar-fill.curiosity{ background: linear-gradient(90deg, #8b5cf6, #a78bfa); }
+      .need-bar-fill.activity { background: linear-gradient(90deg, #10b981, #34d399); }
+      .need-bar-fill.social   { background: linear-gradient(90deg, #ec4899, #f472b6); }
+      .need-bar-fill.energy   { background: linear-gradient(90deg, #f97316, #fb923c); }
+
+      /* ─── Thought Bubble ─── */
+      #thought-bubble {
+        position: fixed;
+        left: 50%;
+        top: 18px;
+        transform: translateX(-50%);
+        background: var(--bg-glass);
+        backdrop-filter: blur(12px);
+        -webkit-backdrop-filter: blur(12px);
+        border: 1px solid var(--border-glass);
+        border-radius: 16px;
+        padding: 10px 18px;
+        max-width: 280px;
+        font-size: 13px;
+        font-weight: 500;
+        color: var(--text-bright);
+        z-index: 200;
+        box-shadow: 0 8px 24px rgba(0,0,0,0.4);
+        opacity: 0;
+        pointer-events: none;
+        transition: opacity 0.4s ease, transform 0.4s ease;
+        text-align: center;
+        line-height: 1.5;
+        white-space: pre-wrap;
+        transform: translateX(-50%) translateY(-8px);
+      }
+      #thought-bubble.show {
+        opacity: 1;
+        transform: translateX(-50%) translateY(0);
+      }
+      #thought-bubble::after {
+        content: '';
+        position: absolute;
+        bottom: -8px;
+        left: 50%;
+        transform: translateX(-50%);
+        border: 8px solid transparent;
+        border-top-color: var(--border-glass);
+        border-bottom: none;
+      }
+      #thought-bubble.mood-happy    { border-color: rgba(99,102,241,0.5); }
+      #thought-bubble.mood-excited  { border-color: rgba(16,185,129,0.5); }
+      #thought-bubble.mood-concerned{ border-color: rgba(245,158,11,0.5); }
+      #thought-bubble.mood-lonely   { border-color: rgba(148,163,184,0.4); }
+      #thought-bubble.mood-tired    { border-color: rgba(100,116,139,0.4); }
+      #thought-bubble.mood-curious  { border-color: rgba(139,92,246,0.5); }
+      /* ─── Chat Input ─── */
+      #chat-container {
+        position: fixed;
+        bottom: 70px;
+        left: 50%;
+        transform: translateX(-50%) translateY(20px);
+        background: var(--bg-glass);
+        backdrop-filter: blur(16px);
+        -webkit-backdrop-filter: blur(16px);
+        border: 1px solid var(--border-glass);
+        border-radius: 20px;
+        padding: 8px 16px;
+        width: 300px;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        z-index: 100;
+        box-shadow: var(--shadow-elevation);
+        opacity: 0;
+        pointer-events: none;
+        transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+      }
+      #chat-container.show {
+        opacity: 1;
+        pointer-events: auto;
+        transform: translateX(-50%) translateY(0);
+      }
+      #chat-input {
+        flex: 1;
+        background: transparent;
+        border: none;
+        color: var(--text-bright);
+        font-size: 13px;
+        outline: none;
+      }
+      #chat-input::placeholder { color: var(--text-muted); }
+    </style>
+  </head>
+
+  <body data-tauri-drag-region>
+    <!-- Status Dot -->
+    <div id="status-dot" title="Companion Status" data-tauri-drag-region></div>
+
+    <!-- ═══ THOUGHT BUBBLE ═══ -->
+    <div id="thought-bubble"></div>
+
+    <!-- ═══ CHAT INPUT ═══ -->
+    <div id="chat-container">
+      <span>💬</span>
+      <input type="text" id="chat-input" placeholder="Type a message... (Enter to send, Esc to hide)" autocomplete="off" />
+    </div>
+
+    <!-- ═══ BRAIN HUD ═══ -->
+    <div id="brain-hud">
+      <div id="brain-hud-mood">
+        <span id="mood-icon">🌀</span>
+        <span id="mood-label">Neutral</span>
+        <span id="behavior-badge">—</span>
+      </div>
+      <div class="need-row">
+        <span class="need-label">Rest</span>
+        <div class="need-bar-bg"><div class="need-bar-fill rest" id="bar-rest" style="width:85%"></div></div>
+      </div>
+      <div class="need-row">
+        <span class="need-label">Attention</span>
+        <div class="need-bar-bg"><div class="need-bar-fill attention" id="bar-attention" style="width:80%"></div></div>
+      </div>
+      <div class="need-row">
+        <span class="need-label">Curiosity</span>
+        <div class="need-bar-bg"><div class="need-bar-fill curiosity" id="bar-curiosity" style="width:70%"></div></div>
+      </div>
+      <div class="need-row">
+        <span class="need-label">Activity</span>
+        <div class="need-bar-bg"><div class="need-bar-fill activity" id="bar-activity" style="width:75%"></div></div>
+      </div>
+      <div class="need-row">
+        <span class="need-label">Social</span>
+        <div class="need-bar-bg"><div class="need-bar-fill social" id="bar-social" style="width:80%"></div></div>
+      </div>
+      <div class="need-row">
+        <span class="need-label">Energy</span>
+        <div class="need-bar-bg"><div class="need-bar-fill energy" id="bar-energy" style="width:80%"></div></div>
+      </div>
+    </div>
+
+    
+    <!-- Debug Console (F1) -->
+    <div id="debug"></div>
+
+    <!-- Toast Notification -->
+    <div id="toast">Animation Loaded</div>
+
+    <!-- Toggle Button for Palette (F2) -->
+    <button id="palette-toggle-btn" title="Toggle Animation Studio (F2)">
+      <span>🎭</span> <span>Animations</span>
+    </button>
+
+    <!-- Floating Animation Palette UI -->
+    <div id="anim-palette">
+      <div class="palette-header">
+        <div class="palette-title">
+          <span>🎬</span> <span>3D Animation Studio</span>
+        </div>
+        <span class="palette-count" id="loaded-count">0 / 42 Loaded</span>
+      </div>
+
+      <div class="palette-controls">
+        <input type="text" id="anim-search" class="search-box" placeholder="🔍 Search 42 animations..." />
+        <div class="category-tabs" id="cat-tabs">
+          <button class="cat-tab active" data-cat="All">All</button>
+          <button class="cat-tab" data-cat="Locomotion">Locomotion</button>
+          <button class="cat-tab" data-cat="Idle & Rest">Idle & Rest</button>
+          <button class="cat-tab" data-cat="Gestures">Gestures</button>
+          <button class="cat-tab" data-cat="Work & Tech">Work & Tech</button>
+          <button class="cat-tab" data-cat="Actions & Dance">Dance & Action</button>
+        </div>
+      </div>
+
+      <div class="active-bar">
+        <div class="active-anim-label" id="current-anim-display">Playing: Loading...</div>
+        <div class="speed-slider">
+          <span>⚡</span>
+          <input type="range" id="speed-range" min="0.25" max="2" step="0.25" value="1" title="Playback Speed" />
+          <span id="speed-val">1.0x</span>
+        </div>
+      </div>
+
+      <div class="anim-grid" id="anim-grid">
+        <!-- Cards inserted dynamically -->
+      </div>
+
+      <div class="palette-footer">
+        <button class="quick-btn" id="btn-random-gesture">🎲 Surprise Emote</button>
+        <button class="quick-btn" id="btn-dance">💃 Dance!</button>
+        <button class="quick-btn" id="btn-reset-idle">🧘 Return Idle</button>
+      </div>
+    </div>
+
+    <!-- Right Click Context Menu -->
+    <div id="context-menu">
+      <div class="menu-item" data-action="Greeting">👋 Wave Hello</div>
+      <div class="menu-item" data-action="HipHopDance1">💃 Hip Hop Dance</div>
+      <div class="menu-item" data-action="EnteringCode">💻 Coding Mode</div>
+      <div class="menu-item" data-action="Thinking">🧠 Thinking</div>
+      <div class="menu-item" data-action="SleepingIdle">😴 Sleeping</div>
+      <div class="menu-divider"></div>
+      <div class="menu-item" data-action="RANDOM">🎲 Random Emote</div>
+      <div class="menu-item" data-action="TOGGLE_PALETTE">🎭 Open Studio (F2)</div>
+    </div>
+
+    <script type="importmap">
+      {
+        "imports": {
+          "three": "./vendor/three/three.module.js",
+          "three/": "./vendor/three/"
+        }
+      }
+    </script>
+
+    <script type="module">
+      import * as THREE from 'three';
+      import { FBXLoader } from './vendor/three/FBXLoader.js';
+
+      const debugEl = document.getElementById('debug');
+      const statusDotEl = document.getElementById('status-dot');
+      const debugLines = [];
+
+      function log(msg) {
+        console.log(msg);
+        debugLines.push(msg);
+        if (debugLines.length > 25) debugLines.shift();
+        debugEl.textContent = debugLines.join('\n');
+      }
+
+      function showToast(msg) {
+        const toast = document.getElementById('toast');
+        toast.textContent = msg;
+        toast.classList.add('show');
+        setTimeout(() => toast.classList.remove('show'), 2200);
+      }
+
+      /* ─── WebGL Renderer ─── */
+      const renderer = new THREE.WebGLRenderer({
+        antialias: true,
+        alpha: true,
+        premultipliedAlpha: false,
+      });
+      renderer.setPixelRatio(window.devicePixelRatio);
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      renderer.setClearColor(0x000000, 0);
+      renderer.outputColorSpace = THREE.SRGBColorSpace;
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.35;
+      document.body.appendChild(renderer.domElement);
+      renderer.domElement.setAttribute('data-tauri-drag-region', '');
+
+      const scene = new THREE.Scene();
+      scene.background = null;
+
+      /* ─── Camera ─── */
+      const camera = new THREE.PerspectiveCamera(
+        35, window.innerWidth / window.innerHeight, 0.01, 50
+      );
+      camera.position.set(0, 0.35, 1.5);
+      camera.lookAt(0, 0.15, 0);
+
+      /* ─── Lighting ─── */
+      scene.add(new THREE.AmbientLight(0xffffff, 1.4));
+      const keyLight = new THREE.DirectionalLight(0xfff4e0, 2.2);
+      keyLight.position.set(3, 5, 4);
+      scene.add(keyLight);
+      scene.add(new THREE.DirectionalLight(0xd0e0ff, 0.9).position.set(-3, 2, 2));
+      scene.add(new THREE.DirectionalLight(0xffffff, 0.6).position.set(0, 3, -4));
+
+      /* ─── 42 FBX Animation Master Catalog ─── */
+      const ANIMATIONS_CATALOG = [
+        // Locomotion
+        { id: 'Walk', label: 'Walking', file: 'Animation_Walking_withSkin.fbx', category: 'Locomotion', loop: true },
+        { id: 'LowCrawl', label: 'Low Crawl', file: 'Low Crawl.fbx', category: 'Locomotion', loop: true },
+        { id: 'SwimToEdge', label: 'Swimming To Edge', file: 'Swimming To Edge.fbx', category: 'Locomotion', loop: true },
+        { id: 'SwingWall', label: 'Swing Into Wall', file: 'Swing Into Wall.fbx', category: 'Locomotion', loop: false },
+
+        // Idle & Rest
+        { id: 'Idle', label: 'Standing Idle', file: 'Standing W_Briefcase Idle.fbx', category: 'Idle & Rest', loop: true },
+        { id: 'OffensiveIdle', label: 'Offensive Stance', file: 'Offensive Idle.fbx', category: 'Idle & Rest', loop: true },
+        { id: 'ZombieIdle', label: 'Zombie Idle', file: 'Zombie Idle.fbx', category: 'Idle & Rest', loop: true },
+        { id: 'SleepingIdle', label: 'Sleeping Idle', file: 'Sleeping Idle.fbx', category: 'Idle & Rest', loop: true },
+        { id: 'SitupToIdle', label: 'Situp To Idle', file: 'Situp To Idle.fbx', category: 'Idle & Rest', loop: false },
+        { id: 'WeightShift', label: 'Weight Shift Idle', file: 'weight shift.fbx', category: 'Idle & Rest', loop: true },
+        { id: 'LyingDown', label: 'Lying Down', file: 'Lying Down.fbx', category: 'Idle & Rest', loop: true },
+        { id: 'FemaleLaying1', label: 'Female Laying 1', file: 'Female Laying Pose.fbx', category: 'Idle & Rest', loop: true },
+        { id: 'FemaleLaying2', label: 'Female Laying 2', file: 'Female Laying Pose (1).fbx', category: 'Idle & Rest', loop: true },
+        { id: 'FemaleLaying3', label: 'Female Laying 3', file: 'Female Laying Pose (2).fbx', category: 'Idle & Rest', loop: true },
+        { id: 'SittingTalking', label: 'Sitting Talking', file: 'Sitting Talking.fbx', category: 'Idle & Rest', loop: true },
+
+        // Gestures & Emotes
+        { id: 'Acknowledging', label: 'Acknowledging', file: 'acknowledging.fbx', category: 'Gestures', loop: false },
+        { id: 'Angry', label: 'Angry Gesture', file: 'angry gesture.fbx', category: 'Gestures', loop: false },
+        { id: 'AnnoyedHeadShake', label: 'Annoyed Head Shake', file: 'annoyed head shake.fbx', category: 'Gestures', loop: false },
+        { id: 'BeingCocky', label: 'Being Cocky', file: 'being cocky.fbx', category: 'Gestures', loop: false },
+        { id: 'Dismissing', label: 'Dismissing Gesture', file: 'dismissing gesture.fbx', category: 'Gestures', loop: false },
+        { id: 'HappyHand', label: 'Happy Hand Gesture', file: 'happy hand gesture.fbx', category: 'Gestures', loop: false },
+        { id: 'HardHeadNod', label: 'Hard Head Nod', file: 'hard head nod.fbx', category: 'Gestures', loop: false },
+        { id: 'HeadNodYes', label: 'Head Nod Yes', file: 'head nod yes.fbx', category: 'Gestures', loop: false },
+        { id: 'LengthyNod', label: 'Lengthy Head Nod', file: 'lengthy head nod.fbx', category: 'Gestures', loop: false },
+        { id: 'LookAway', label: 'Look Away Gesture', file: 'look away gesture.fbx', category: 'Gestures', loop: false },
+        { id: 'RelievedSigh', label: 'Relieved Sigh', file: 'relieved sigh.fbx', category: 'Gestures', loop: false },
+        { id: 'SarcasticNod', label: 'Sarcastic Head Nod', file: 'sarcastic head nod.fbx', category: 'Gestures', loop: false },
+        { id: 'ShakingHeadNo', label: 'Shaking Head No', file: 'shaking head no.fbx', category: 'Gestures', loop: false },
+        { id: 'ThoughtfulShake', label: 'Thoughtful Head Shake', file: 'thoughtful head shake.fbx', category: 'Gestures', loop: false },
+        { id: 'Whatever', label: 'Whatever Gesture', file: 'Whatever Gesture.fbx', category: 'Gestures', loop: false },
+        { id: 'Greeting', label: 'Standing Greeting', file: 'Standing Greeting.fbx', category: 'Gestures', loop: false },
+
+        // Work & Tech
+        { id: 'Thinking', label: 'Thinking', file: 'Thinking.fbx', category: 'Work & Tech', loop: false },
+        { id: 'Talking', label: 'Talking', file: 'Talking.fbx', category: 'Work & Tech', loop: true },
+        { id: 'EnteringCode', label: 'Entering Code / Typing', file: 'Entering Code.fbx', category: 'Work & Tech', loop: true },
+        { id: 'TouchscreenTablet', label: 'Using Touchscreen Tablet', file: 'Standing Using Touchscreen Tablet.fbx', category: 'Work & Tech', loop: true },
+        { id: 'TorchLight', label: 'Torchlight Inspection', file: 'Standing Torch Light Torch.fbx', category: 'Work & Tech', loop: true },
+
+        // Actions & Dance
+        { id: 'HipHopDance1', label: 'Hip Hop Dance 1', file: 'Hip Hop Dancing.fbx', category: 'Actions & Dance', loop: true },
+        { id: 'HipHopDance2', label: 'Hip Hop Dance 2', file: 'Hip Hop Dancing (1).fbx', category: 'Actions & Dance', loop: true },
+        { id: 'BreakdanceFlair', label: 'Breakdance Flair', file: 'Flair.fbx', category: 'Actions & Dance', loop: false },
+        { id: 'FootballStance', label: 'Football Stance', file: 'Football Stance.fbx', category: 'Actions & Dance', loop: true },
+        { id: 'Praying', label: 'Praying / Hopeful', file: 'Praying.fbx', category: 'Actions & Dance', loop: true },
+        { id: 'Crying', label: 'Crying / Sad', file: 'Crying.fbx', category: 'Actions & Dance', loop: true },
+      ];
+
+      const companionState = {
+        state: 'Idle',
+        activePriority: 2,
+        walkDir: 1,
+        isWalking: false,
+        rotY: 0,
+        targetRotY: 0,
+        
+        gazeX: 0,
+        targetGazeX: 0,
+        headTilt: 0,
+        targetHeadTilt: 0,
+
+        lastInteractionTime: Date.now(),
+        lastIdleGestureTime: Date.now(),
+        playbackSpeed: 1.0,
+        stepAcc: 0,
+      };
+
+      let petGroup = null;
+      let mixer = null;
+      const actions = {};
+      const clipMetadata = {};
+      let currentAction = null;
+      let currentActionId = null;
+      let isGesturePlaying = false;
+      const clock = new THREE.Clock();
+
+      /* ─── Texture & FBX Loader ─── */
+      const textureLoader = new THREE.TextureLoader();
+      const characterTexture = textureLoader.load('./assets/playful-pup/textures/texture_0.png');
+      characterTexture.colorSpace = THREE.SRGBColorSpace;
+
+      const fbxLoader = new FBXLoader();
+
+      function sanitizeClip(clip, name) {
+        const cleanTracks = clip.tracks.filter(t => {
+          if (t.name.startsWith('Armature.') || t.name.startsWith('Armature|')) return false;
+          return true;
+        });
+        return new THREE.AnimationClip(name, clip.duration, cleanTracks);
+      }
+
+      async function loadBaseCharacter() {
+        return new Promise(async (resolve, reject) => {
+          try {
+            const bytes = await window.__TAURI__.core.invoke('read_animation_file', { filename: 'Animation_Walking_withSkin.fbx' });
+            const arrayBuffer = new Uint8Array(bytes).buffer;
+            const fbx = fbxLoader.parse(arrayBuffer, '');
+
+            log('=== Base Skinned Model Loaded via IPC ===');
+
+            fbx.traverse((child) => {
+              if (child.isMesh) {
+                child.castShadow = false;
+                child.receiveShadow = false;
+                child.material = new THREE.MeshStandardMaterial({
+                  map: characterTexture,
+                  roughness: 0.55,
+                  metalness: 0.1,
+                  side: THREE.DoubleSide,
+                });
+                child.material.needsUpdate = true;
+              }
+            });
+
+            fbx.updateMatrixWorld(true);
+            const box = new THREE.Box3().setFromObject(fbx);
+            const size = box.getSize(new THREE.Vector3());
+            const center = box.getCenter(new THREE.Vector3());
+
+            const targetHeight = 0.45;
+            const scale = targetHeight / (size.y || 174);
+
+            fbx.scale.setScalar(scale);
+            fbx.position.set(
+              -center.x * scale,
+              -box.min.y * scale,
+              -center.z * scale
+            );
+
+            petGroup = new THREE.Group();
+            petGroup.add(fbx);
+            scene.add(petGroup);
+
+            mixer = new THREE.AnimationMixer(fbx);
+
+            mixer.addEventListener('finished', (e) => {
+              const finishedClipName = e.action.getClip().name;
+              log(`Animation finished: ${finishedClipName}`);
+              isGesturePlaying = false;
+              if (companionState.state !== 'Sleeping' && companionState.state !== 'Walking') {
+                playAnimation('Standing W_Briefcase Idle.fbx', 0.35);
+              }
+            });
+
+            if (fbx.animations && fbx.animations.length > 0) {
+              const cleanClip = sanitizeClip(fbx.animations[0], 'Animation_Walking_withSkin.fbx');
+              actions['Animation_Walking_withSkin.fbx'] = mixer.clipAction(cleanClip);
+              clipMetadata['Animation_Walking_withSkin.fbx'] = { duration: cleanClip.duration };
+            }
+
+            resolve(fbx);
+          } catch (err) {
+            reject(err);
+          }
+        });
+      }
+
+      function loadSingleAnimation(item) {
+        return new Promise(async (resolve) => {
+          if (actions[item.file]) {
+            resolve();
+            return;
+          }
+          try {
+            const bytes = await window.__TAURI__.core.invoke('read_animation_file', { filename: item.file });
+            const arrayBuffer = new Uint8Array(bytes).buffer;
+            const animFbx = fbxLoader.parse(arrayBuffer, '');
+
+            if (animFbx.animations && animFbx.animations.length > 0) {
+              const cleanClip = sanitizeClip(animFbx.animations[0], item.file);
+              const action = mixer.clipAction(cleanClip);
+
+              if (item.loop) {
+                action.setLoop(THREE.LoopRepeat);
+              } else {
+                action.setLoop(THREE.LoopOnce, 1);
+                action.clampWhenFinished = true;
+              }
+
+              actions[item.file] = action;
+              clipMetadata[item.file] = { duration: cleanClip.duration };
+            }
+            resolve();
+          } catch (err) {
+            log(`Failed to load ${item.file}: ${err}`);
+            resolve();
+          }
+        });
+      }
+
+      let loadedCount = 0;
+      async function loadAllAnimationsBatch() {
+        const counterEl = document.getElementById('loaded-count');
+        const total = ANIMATIONS_CATALOG.length;
+        
+        // Load in parallel batches of 6 to keep UI smooth
+        const batchSize = 6;
+        for (let i = 0; i < total; i += batchSize) {
+          const batch = ANIMATIONS_CATALOG.slice(i, i + batchSize);
+          await Promise.all(batch.map(item => loadSingleAnimation(item)));
+          loadedCount = Math.min(total, Object.keys(actions).length);
+          counterEl.textContent = `${loadedCount} / ${total} Loaded`;
+          renderAnimationGrid();
+        }
+        log(`🎉 All ${loadedCount} 3D animations ready!`);
+        showToast(`Loaded ${loadedCount} 3D Animations`);
+      }
+
+      /* ─── Play Animation Core Engine ─── */
+      async function playAnimation(animFile, crossfadeDuration = 0.35) {
+        // If not loaded, we load it dynamically via IPC just in time!
+        if (!actions[animFile]) {
+           await loadSingleAnimation({ file: animFile, loop: animFile.toLowerCase().includes('idle') || animFile.toLowerCase().includes('walk') });
+        }
+
+        const nextAction = actions[animFile] || actions['Standing W_Briefcase Idle.fbx'] || actions['Animation_Walking_withSkin.fbx'];
+        if (!nextAction) return;
+
+        const item = ANIMATIONS_CATALOG.find(a => a.file === animFile) || { label: animFile, loop: nextAction.loop === THREE.LoopRepeat };
+
+        if (currentAction === nextAction && currentAction.isRunning()) {
+          return;
+        }
+
+        nextAction.reset();
+        nextAction.enabled = true;
+        nextAction.setEffectiveTimeScale(companionState.playbackSpeed);
+        nextAction.setEffectiveWeight(1.0);
+
+        if (currentAction && currentAction !== nextAction) {
+          nextAction.play();
+          currentAction.crossFadeTo(nextAction, crossfadeDuration, true);
+        } else {
+          nextAction.play();
+        }
+
+        currentAction = nextAction;
+        currentActionId = animFile;
+        isGesturePlaying = !item.loop;
+        companionState.isWalking = animFile.toLowerCase().includes('walk');
+
+        if (companionState.isWalking) {
+          if (!companionState.walkDir || Math.random() < 0.3) {
+            companionState.walkDir = Math.random() < 0.5 ? 1 : -1;
+          }
+          companionState.targetRotY = companionState.walkDir > 0 ? Math.PI / 2 : -Math.PI / 2;
+
+          if (companionState.walkTimer) clearTimeout(companionState.walkTimer);
+          companionState.walkTimer = setTimeout(() => {
+            if (companionState.isWalking) {
+              playAnimation('Standing W_Briefcase Idle.fbx', 0.5);
+            }
+          }, 6000);
+        } else {
+          companionState.targetRotY = 0;
+        }
+
+        /* Update UI Header & Grid Selection */
+        document.getElementById('current-anim-display').textContent = `Playing: ${item.label}`;
+        updateGridActiveState(animFile);
+      }
+
+      window.playPetAnimation = (id) => playAnimation(id, 0.3);
+
+      /* ─── Interactive Studio UI Building & Filtering ─── */
+      let currentFilterCat = 'All';
+
+      function renderAnimationGrid() {
+        const grid = document.getElementById('anim-grid');
+        const searchTerm = document.getElementById('anim-search').value.toLowerCase().trim();
+
+        const filtered = ANIMATIONS_CATALOG.filter(item => {
+          const matchCat = (currentFilterCat === 'All' || item.category === currentFilterCat);
+          const matchSearch = (item.label.toLowerCase().includes(searchTerm) || item.id.toLowerCase().includes(searchTerm));
+          return matchCat && matchSearch;
+        });
+
+        grid.innerHTML = filtered.map(item => {
+          const isLoaded = !!actions[item.file];
+          const duration = clipMetadata[item.file]?.duration ? `${clipMetadata[item.file].duration.toFixed(1)}s` : 'FBX';
+          const isActive = (item.file === currentActionId);
+
+          return `
+            <div class="anim-card ${isActive ? 'active' : ''} ${!isLoaded ? 'opacity-50' : ''}" data-file="${item.file}">
+              <div class="anim-card-name">${item.label}</div>
+              <div class="anim-card-meta">
+                <span>⏱️ ${duration}</span>
+                <span class="anim-card-badge">${item.loop ? 'LOOP' : 'ONCE'}</span>
+              </div>
+            </div>
+          `;
+        }).join('');
+
+        // Attach click handlers
+        grid.querySelectorAll('.anim-card').forEach(card => {
+          card.addEventListener('click', () => {
+            const animFile = card.getAttribute('data-file');
+            companionState.lastInteractionTime = Date.now();
+            playAnimation(animFile, 0.25);
+          });
+        });
+      }
+
+      function updateGridActiveState(activeFile) {
+        document.querySelectorAll('.anim-card').forEach(card => {
+          if (card.getAttribute('data-file') === activeFile) {
+            card.classList.add('active');
+          } else {
+            card.classList.remove('active');
+          }
+        });
+      }
+
+      /* Category Tab Clicks */
+      document.getElementById('cat-tabs').addEventListener('click', (e) => {
+        if (e.target.classList.contains('cat-tab')) {
+          document.querySelectorAll('.cat-tab').forEach(t => t.classList.remove('active'));
+          e.target.classList.add('active');
+          currentFilterCat = e.target.getAttribute('data-cat');
+          renderAnimationGrid();
+        }
+      });
+
+      /* Search Input */
+      document.getElementById('anim-search').addEventListener('input', () => {
+        renderAnimationGrid();
+      });
+
+      /* Speed Slider */
+      const speedRange = document.getElementById('speed-range');
+      const speedVal = document.getElementById('speed-val');
+      speedRange.addEventListener('input', (e) => {
+        const val = parseFloat(e.target.value);
+        companionState.playbackSpeed = val;
+        speedVal.textContent = `${val.toFixed(2)}x`;
+        if (currentAction) {
+          currentAction.setEffectiveTimeScale(val);
+        }
+      });
+
+      /* Quick Footer Buttons */
+      document.getElementById('btn-random-gesture').addEventListener('click', () => triggerRandomGesture());
+      document.getElementById('btn-dance').addEventListener('click', () => playAnimation('Hip Hop Dancing.fbx', 0.3));
+      document.getElementById('btn-reset-idle').addEventListener('click', () => playAnimation('Standing W_Briefcase Idle.fbx', 0.3));
+
+      /* Toggle Palette Modal (F2 or Button) */
+      const paletteEl = document.getElementById('anim-palette');
+      const paletteBtn = document.getElementById('palette-toggle-btn');
+      
+      function togglePalette() {
+        paletteEl.classList.toggle('open');
+      }
+      paletteBtn.addEventListener('click', togglePalette);
+
+      /* ─── Random Idle Emote System ─── */
+      const GESTURE_EMOTES = [
+        'Acknowledging', 'BeingCocky', 'Dismissing', 'HappyHand',
+        'HeadNodYes', 'LookAway', 'RelievedSigh', 'Whatever', 'Greeting', 'WeightShift'
+      ];
+
+      function triggerRandomGesture() {
+        companionState.lastInteractionTime = Date.now();
+        const randomId = GESTURE_EMOTES[Math.floor(Math.random() * GESTURE_EMOTES.length)];
+        log(`🎲 Random Emote Triggered: ${randomId}`);
+        showToast(`Emote: ${randomId}`);
+        playAnimation(randomId, 0.25);
+      }
+
+      function checkRandomIdleEmote() {
+        const now = Date.now();
+        // If standing idle for > 12s and not playing a gesture, trigger autonomous action
+        if (currentActionId === 'Idle' && !isGesturePlaying && (now - companionState.lastIdleGestureTime > 12000)) {
+          companionState.lastIdleGestureTime = now;
+          const rand = Math.random();
+          if (rand < 0.45) {
+            log('🐾 Autonomous Wander Walk Triggered');
+            playAnimation('Walk', 0.4);
+          } else if (rand < 0.85) {
+            triggerRandomGesture();
+          }
+        }
+      }
+
+      /* ─── Context Menu Handling ─── */
+      const contextMenu = document.getElementById('context-menu');
+      window.addEventListener('contextmenu', (e) => {
+        e.preventDefault();
+        contextMenu.style.top = `${Math.min(e.clientY, window.innerHeight - 200)}px`;
+        contextMenu.style.left = `${Math.min(e.clientX, window.innerWidth - 190)}px`;
+        contextMenu.classList.add('show');
+      });
+
+      window.addEventListener('click', (e) => {
+        if (!contextMenu.contains(e.target)) {
+          contextMenu.classList.remove('show');
+        }
+      });
+
+      contextMenu.addEventListener('click', (e) => {
+        const action = e.target.getAttribute('data-action');
+        contextMenu.classList.remove('show');
+        if (!action) return;
+
+        if (action === 'TOGGLE_PALETTE') {
+          togglePalette();
+        } else if (action === 'RANDOM') {
+          triggerRandomGesture();
+        } else {
+          playAnimation(action, 0.3);
+        }
+      });
+
+      /* ─── Interactive Mouse Tracking & Response ─── */
+      window.addEventListener('mousemove', (e) => {
+        companionState.lastInteractionTime = Date.now();
+        const normX = (e.clientX / window.innerWidth) * 2 - 1;
+        const normY = -(e.clientY / window.innerHeight) * 2 + 1;
+        companionState.targetGazeX = normX * 0.45;
+        companionState.targetHeadTilt = normY * 0.15;
+
+        if (currentActionId === 'Sleeping Idle.fbx') {
+          playAnimation('Standing W_Briefcase Idle.fbx', 0.4);
+        }
+      });
+
+      /* Double Click: Trigger Thinking & Demo process */
+      renderer.domElement.addEventListener('dblclick', async () => {
+        playAnimation('Thinking.fbx', 0.25);
+        const invoke = window.__TAURI__?.core?.invoke;
+        if (!invoke) return;
+        await invoke('run_ai_process', {
+          command: 'powershell.exe',
+          args: ['-NoProfile', '-Command',
+            "Write-Output 'starting'; Start-Sleep -Seconds 2; Write-Output 'completed'; exit 0"],
+        });
+      });
+
+      /* Custom JS window dragging removed in favor of native data-tauri-drag-region */
+
+      /* Keyboard Shortcuts: F1 = Debug, F2 = Studio Palette, F3 = Brain HUD */
+      const brainHudEl = document.getElementById('brain-hud');
+      window.addEventListener('keydown', (e) => {
+        if (e.key === 'F1') {
+          e.preventDefault();
+          debugEl.classList.toggle('show');
+        } else if (e.key === 'F2') {
+          e.preventDefault();
+          togglePalette();
+        } else if (e.key === 'F3') {
+          e.preventDefault();
+          brainHudEl.classList.toggle('show');
+        }
+      });
+
+      /* Window Resize */
+      window.addEventListener('resize', () => {
+        camera.aspect = window.innerWidth / window.innerHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(window.innerWidth, window.innerHeight);
+      });
+
+      function moveWindowOnDesktop(dx, dy) {
+        const invoke = window.__TAURI__?.core?.invoke;
+        if (invoke && (dx !== 0 || dy !== 0)) {
+          invoke('move_window_relative', { dx, dy }).catch(() => {});
+        }
+      }
+
+      /* ─── Main Render Loop ─── */
+      function animate() {
+        requestAnimationFrame(animate);
+        const dt = clock.getDelta();
+        const t = clock.getElapsedTime();
+
+        checkRandomIdleEmote();
+
+        /* Update Skeletal Animation Mixer */
+        if (mixer) {
+          mixer.update(dt);
+        }
+
+        if (petGroup) {
+          /* Smooth Gaze & Head Tilt */
+          companionState.gazeX += (companionState.targetGazeX - companionState.gazeX) * Math.min(1, dt * 6.0);
+          companionState.headTilt += (companionState.targetHeadTilt - companionState.headTilt) * Math.min(1, dt * 5.0);
+
+          /* Smooth Body Rotation */
+          let diff = companionState.targetRotY - companionState.rotY;
+          while (diff < -Math.PI) diff += Math.PI * 2;
+          while (diff > Math.PI) diff -= Math.PI * 2;
+          companionState.rotY += diff * Math.min(1, dt * 6.0);
+          petGroup.rotation.y = companionState.rotY + companionState.gazeX;
+          petGroup.rotation.z = companionState.headTilt;
+
+          /* Desktop Movement when Walking */
+          if (companionState.isWalking) {
+            const walkPxPerSec = 45;
+            const stepPx = walkPxPerSec * companionState.walkDir * dt;
+            companionState.stepAcc += stepPx;
+
+            if (Math.abs(companionState.stepAcc) >= 1) {
+              const movePx = Math.round(companionState.stepAcc);
+              companionState.stepAcc -= movePx;
+              moveWindowOnDesktop(movePx, 0);
+            }
+          }
+        }
+
+        renderer.render(scene, camera);
+      }
+
+      /* ─── Init Companion & Animations ─── */
+      async function init() {
+        try {
+          await loadBaseCharacter();
+          playAnimation('Idle', 0.1);
+          animate();
+          loadAllAnimationsBatch();
+        } catch (err) {
+          log(`Companion Init Error: ${err.message}`);
+          console.error(err);
+        }
+      }
+
+      init();
+
+      /* ═══════════════════════════════════════════════════════════════════
+         AUTONOMOUS BRAIN EVENT BRIDGE
+         ─────────────────────────────────────────────────────────────────
+         brain-action    → play animation + show thought bubble + update HUD
+         brain-state-update → update mood icon + needs bars in HUD
+         speech-started  → switch to Speaking animation automatically
+         speech-ended    → return to Idle
+         play-animation  → manual override from Animation Studio
+         ═══════════════════════════════════════════════════════════════════ */
+
+      const MOOD_ICONS = {
+        Neutral: '🌀', Happy: '😊', Concerned: '😟', Focused: '🧠',
+        Lonely: '😔', Curious: '🤔', Tired: '😴', Excited: '🎉'
+      };
+
+      let thoughtTimeout = null;
+
+      function showThought(text, mood) {
+        const bubble = document.getElementById('thought-bubble');
+        if (!bubble) return;
+
+        // Clear any pending hide
+        if (thoughtTimeout) clearTimeout(thoughtTimeout);
+
+        // Set mood style
+        bubble.className = '';
+        const moodClass = mood ? `mood-${mood.toLowerCase()}` : '';
+        bubble.textContent = text;
+
+        // Force reflow then show
+        requestAnimationFrame(() => {
+          bubble.className = `show ${moodClass}`;
+        });
+
+        // Auto-hide after 4 seconds
+        thoughtTimeout = setTimeout(() => {
+          bubble.className = moodClass;
+          thoughtTimeout = null;
+        }, 4000);
+      }
+
+      function updateMoodHUD(mood, behavior) {
+        const icon  = document.getElementById('mood-icon');
+        const label = document.getElementById('mood-label');
+        const badge = document.getElementById('behavior-badge');
+        if (icon)  icon.textContent  = MOOD_ICONS[mood] || '🌀';
+        if (label) label.textContent = mood || 'Neutral';
+        if (badge) badge.textContent = behavior || '—';
+      }
+
+      function updateNeedsHUD(needs) {
+        if (!needs) return;
+        const bars = {
+          rest:      document.getElementById('bar-rest'),
+          attention: document.getElementById('bar-attention'),
+          curiosity: document.getElementById('bar-curiosity'),
+          activity:  document.getElementById('bar-activity'),
+          social:    document.getElementById('bar-social'),
+          energy:    document.getElementById('bar-energy'),
+        };
+        for (const [key, el] of Object.entries(bars)) {
+          if (el && needs[key] !== undefined) {
+            el.style.width = `${Math.round(needs[key] * 100)}%`;
+          }
+        }
+      }
+
+      if (window.__TAURI__?.event?.listen) {
+        /* ── Brain autonomous action event ── */
+        window.__TAURI__.event.listen('brain-action', ({ payload }) => {
+          log(`🧠 Brain: ${payload.behavior} → ${payload.animation} [${payload.mood}]`);
+
+          // Play the chosen animation
+          playAnimation(payload.animation, 0.4);
+
+          // Show thought bubble if speech occurred
+          if (payload.thought) {
+            showThought(payload.thought, payload.mood);
+          }
+
+          // Update HUD
+          updateMoodHUD(payload.mood, payload.behavior);
+        });
+
+        /* ── Brain state update (mood + needs) ── */
+        window.__TAURI__.event.listen('brain-state-update', ({ payload }) => {
+          updateMoodHUD(payload.mood, null);
+          updateNeedsHUD(payload.needs);
+        });
+
+        /* ── Speech started → switch to Speaking animation ── */
+        window.__TAURI__.event.listen('speech-started', ({ payload }) => {
+          log(`💬 Speaking: "${payload}"`);
+          playAnimation('Talking.fbx', 0.25);
+        });
+
+        /* ── Speech ended → return to Idle ── */
+        window.__TAURI__.event.listen('speech-ended', () => {
+          log('💬 Speech ended → Idle');
+          setTimeout(() => playAnimation('Standing W_Briefcase Idle.fbx', 0.5), 300);
+        });
+
+        /* ── Manual animation override from Animation Studio ── */
+        window.__TAURI__.event.listen('play-animation', ({ payload }) => {
+          log(`🎬 Manual Play: ${payload}`);
+          playAnimation(payload, 0.3);
+        });
+
+        /* ── Legacy pet-state (backward compat) ── */
+        window.__TAURI__.event.listen('pet-state', ({ payload }) => {
+          log(`Legacy state: ${payload.state}`);
+        });
+      }
+
+      /* ═══════════════════════════════════════════════════════════════════
+         USER ACTIVITY REPORTER
+         Reports idle time to the brain every 30 seconds.
+         The brain uses this to detect user presence/absence.
+         ═══════════════════════════════════════════════════════════════════ */
+
+      let lastUserActivity = Date.now();
+
+      function onUserActivity() {
+        lastUserActivity = Date.now();
+      }
+
+      window.addEventListener('mousemove', onUserActivity, { passive: true });
+      window.addEventListener('keydown',   onUserActivity, { passive: true });
+      window.addEventListener('click',     onUserActivity, { passive: true });
+
+      // Report idle status every 30 seconds
+      setInterval(() => {
+        const idleSecs = Math.floor((Date.now() - lastUserActivity) / 1000);
+        if (window.__TAURI__?.core?.invoke) {
+          window.__TAURI__.core.invoke('report_user_activity', { idle_secs: idleSecs })
+            .catch(() => {});
+        }
+      }, 30000);
+
+      /* ─── Poke Pet on Click ─────────────────────────────────────────────── */
+      document.getElementById('status-dot')?.addEventListener('click', () => {
+        onUserActivity();
+        if (window.__TAURI__?.core?.invoke) {
+          window.__TAURI__.core.invoke('poke_pet').catch(() => {});
+        }
+      });
+      /* ─── Chat Input Handler ─── */
+      const chatContainer = document.getElementById('chat-container');
+      const chatInput = document.getElementById('chat-input');
+      
+      window.addEventListener('keydown', (e) => {
+        // Press Enter when chat is hidden to show it
+        if (e.key === 'Enter' && !chatContainer.classList.contains('show')) {
+          chatContainer.classList.add('show');
+          chatInput.focus();
+          return;
+        }
+        
+        // Escape to hide
+        if (e.key === 'Escape' && chatContainer.classList.contains('show')) {
+          chatContainer.classList.remove('show');
+          chatInput.blur();
+          return;
+        }
+        
+        // Send message
+        if (e.key === 'Enter' && chatContainer.classList.contains('show')) {
+          const text = chatInput.value.trim();
+          if (text) {
+            log(`💬 Sent: "${text}"`);
+            if (window.__TAURI__?.core?.invoke) {
+              window.__TAURI__.core.invoke('send_user_message', { text }).catch(() => {});
+            }
+            chatInput.value = '';
+          }
+          chatContainer.classList.remove('show');
+          chatInput.blur();
+        }
+      });
+    </script>
+
+  </body>
+</html>
