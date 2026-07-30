@@ -306,3 +306,28 @@ impl ContextAggregator {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+
+    #[test]
+    fn test_observation_history_pruning() {
+        let mut hist = ObservationHistory::new(1);
+        hist.add(ContextSignal::BuildSucceeded);
+        assert_eq!(hist.count_recent(|_| true), 1);
+        std::thread::sleep(Duration::from_millis(1100));
+        hist.prune();
+        assert_eq!(hist.count_recent(|_| true), 0);
+    }
+
+    #[test]
+    fn test_intent_deeply_focused() {
+        let mut agg = ContextAggregator::new();
+        for _ in 0..5 {
+            agg.ingest(&RawObservation::FileSaved { path: "a".into(), snippet: None });
+        }
+        assert_eq!(agg.world_state.current_intent, Intent::DeeplyFocused);
+    }
+}

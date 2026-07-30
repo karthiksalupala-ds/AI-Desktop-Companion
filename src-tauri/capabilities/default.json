@@ -6,7 +6,6 @@
   "permissions": [
     "core:default",
     "core:window:allow-set-position",
-    "core:window:allow-outer-position",
-    "move_window_relative"
+    "core:window:allow-outer-position"
   ]
 }

@@ -736,6 +736,7 @@
       const ANIMATIONS_CATALOG = [
         // Locomotion
         { id: 'Walk', label: 'Walking', file: 'Animation_Walking_withSkin.fbx', category: 'Locomotion', loop: true },
+        { id: 'Turn', label: 'Turn', file: 'Turn.fbx', category: 'Locomotion', loop: false },
         { id: 'LowCrawl', label: 'Low Crawl', file: 'Low Crawl.fbx', category: 'Locomotion', loop: true },
         { id: 'SwimToEdge', label: 'Swimming To Edge', file: 'Swimming To Edge.fbx', category: 'Locomotion', loop: true },
         { id: 'SwingWall', label: 'Swing Into Wall', file: 'Swing Into Wall.fbx', category: 'Locomotion', loop: false },
@@ -878,6 +879,15 @@
               const finishedClipName = e.action.getClip().name;
               log(`Animation finished: ${finishedClipName}`);
               isGesturePlaying = false;
+              
+              if (finishedClipName === 'Turn.fbx' && companionState.pendingWalk) {
+                  companionState.pendingWalk = false;
+                  // Snap rotation to target when Turn completes (assuming Turn animation rotates in place visually)
+                  companionState.rotY = companionState.targetRotY;
+                  playAnimation('Animation_Walking_withSkin.fbx', 0.2);
+                  return;
+              }
+
               if (companionState.state !== 'Sleeping' && companionState.state !== 'Walking') {
                 playAnimation('Standing W_Briefcase Idle.fbx', 0.35);
               }
@@ -957,6 +967,37 @@
         const nextAction = actions[animFile] || actions['Standing W_Briefcase Idle.fbx'] || actions['Animation_Walking_withSkin.fbx'];
         if (!nextAction) return;
 
+        /* Check if we need to turn before walking */
+        const isWalkingAnim = animFile.toLowerCase().includes('walk');
+        if (isWalkingAnim) {
+          const newTargetRot = companionState.walkDir > 0 ? Math.PI / 2 : -Math.PI / 2;
+          
+          let diff = newTargetRot - companionState.rotY;
+          while (diff < -Math.PI) diff += Math.PI * 2;
+          while (diff > Math.PI) diff -= Math.PI * 2;
+          
+          if (Math.abs(diff) > 0.1) {
+            companionState.targetRotY = newTargetRot;
+            companionState.pendingWalk = true;
+            
+            // Try to play Turn animation instead, fallback to Walk if Turn fails
+            loadSingleAnimation({ file: 'Turn.fbx', loop: false }).then(() => {
+              if (actions['Turn.fbx']) {
+                playAnimation('Turn.fbx', 0.2);
+              } else {
+                companionState.pendingWalk = false;
+                companionState.rotY = companionState.targetRotY; // Snap rotation fallback
+                playAnimation('Animation_Walking_withSkin.fbx', 0.2);
+              }
+            }).catch(() => {
+              companionState.pendingWalk = false;
+              companionState.rotY = companionState.targetRotY; // Snap rotation fallback
+              playAnimation('Animation_Walking_withSkin.fbx', 0.2);
+            });
+            return; // Exit early, Turn animation will chain into Walk
+          }
+        }
+
         const item = ANIMATIONS_CATALOG.find(a => a.file === animFile) || { label: animFile, loop: nextAction.loop === THREE.LoopRepeat };
 
         if (currentAction === nextAction && currentAction.isRunning()) {
@@ -978,12 +1019,13 @@
         currentAction = nextAction;
         currentActionId = animFile;
         isGesturePlaying = !item.loop;
-        companionState.isWalking = animFile.toLowerCase().includes('walk');
+        companionState.isWalking = isWalkingAnim;
 
         if (companionState.isWalking) {
           companionState.targetRotY = companionState.walkDir > 0 ? Math.PI / 2 : -Math.PI / 2;
-        } else {
+        } else if (!animFile.toLowerCase().includes('turn')) {
           companionState.targetRotY = 0;
+          companionState.rotY = 0; // Look forward
         }
 
         /* Update UI Header & Grid Selection */
@@ -1200,11 +1242,8 @@
           companionState.gazeX += (companionState.targetGazeX - companionState.gazeX) * Math.min(1, dt * 6.0);
           companionState.headTilt += (companionState.targetHeadTilt - companionState.headTilt) * Math.min(1, dt * 5.0);
 
-          /* Smooth Body Rotation */
-          let diff = companionState.targetRotY - companionState.rotY;
-          while (diff < -Math.PI) diff += Math.PI * 2;
-          while (diff > Math.PI) diff -= Math.PI * 2;
-          companionState.rotY += diff * Math.min(1, dt * 6.0);
+          /* Dedicated Turn Animation handles rotation visually.
+             We just apply the root rotation to the mesh. */
           petGroup.rotation.y = companionState.rotY + companionState.gazeX;
           petGroup.rotation.z = companionState.headTilt;
 

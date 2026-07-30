@@ -189,3 +189,30 @@ fn memory_penalty(behavior: BehaviorKind, memory: &MemoryBank) -> f32 {
 
     penalty
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_intent_scoring_celebrate() {
+        let mut context = WorldState::new();
+        context.current_intent = Intent::CompletedTask;
+        
+        let emo = EmotionalState::default();
+        let memory = MemoryBank::new();
+        let needs = NeedsEngine::new();
+        let personality = PersonalityProfile::default();
+        
+        let input = WorldInput {
+            context: &context,
+            emotion: &emo,
+            memory: &memory,
+            needs: &needs,
+            personality: &personality,
+        };
+        
+        let s = score(BehaviorKind::Celebrate, &input);
+        assert!(s > 1.5, "Score was {}", s);
+    }
+}

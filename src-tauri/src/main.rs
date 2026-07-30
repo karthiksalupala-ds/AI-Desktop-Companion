@@ -140,7 +140,7 @@ fn user_query(text: String, state: State<'_, AppState>) {
     if !text.trim().is_empty() {
         if let Ok(mut pending) = state.pending_user_query.lock() {
             if let Some(ref old_query) = *pending {
-                tracing::warn!("Overwriting unconsumed user query: {}", old_query);
+                eprintln!("Overwriting unconsumed user query: {}", old_query);
             }
             *pending = Some(text);
         }
