@@ -1,5 +1,9 @@
 #![allow(dead_code, unused_imports, unused_variables)]
 
+// ── Telemetry Instrumentation ────────────────────────────────────────────────
+// Zero-overhead UDP emission for the ADK Dashboard.
+mod telemetry;
+
 // ── Module declarations ──────────────────────────────────────────────────────
 mod animation;
 mod behavior;
@@ -7,6 +11,7 @@ mod brain;
 mod context;
 mod decision;
 mod emotion;
+mod fusion;
 mod llm;
 mod memory;
 mod needs;
@@ -36,12 +41,15 @@ use std::{
     thread,
 };
 use tauri::{AppHandle, Emitter, Manager, State};
+use crate::telemetry::{AdkEvent, DevBus};
 
 // ── App State ────────────────────────────────────────────────────────────────
 
 struct AppState {
     obs_tx: mpsc::Sender<RawObservation>,
     process: Arc<Mutex<Option<ProcessHandle>>>,
+    pending_user_query: Arc<Mutex<Option<String>>>,
+    pending_critical_event: Arc<Mutex<Option<String>>>,
 }
 
 // ── Tauri Commands ────────────────────────────────────────────────────────────
@@ -117,11 +125,27 @@ fn move_window_relative(dx: i32, dy: i32, app: AppHandle) -> Result<(), String> 
     Ok(())
 }
 
-/// Send a text message to the pet.
+/// Send a text message to the pet. (DEPRECATED - use user_query instead)
+#[deprecated = "Use user_query which implements proper override tiering"]
 #[tauri::command]
 fn send_user_message(text: String, state: State<'_, AppState>) {
     if !text.trim().is_empty() {
         let _ = state.obs_tx.send(RawObservation::UserMessage { text });
+    }
+}
+
+/// Send a high-priority user query that bypasses ambient scoring.
+#[tauri::command]
+fn user_query(text: String, state: State<'_, AppState>) {
+    if !text.trim().is_empty() {
+        if let Ok(mut pending) = state.pending_user_query.lock() {
+            if let Some(ref old_query) = *pending {
+                tracing::warn!("Overwriting unconsumed user query: {}", old_query);
+            }
+            *pending = Some(text);
+        }
+        // Force the brain loop to wake up immediately and process the override
+        let _ = state.obs_tx.send(RawObservation::UserResumed);
     }
 }
 
@@ -130,10 +154,15 @@ fn send_user_message(text: String, state: State<'_, AppState>) {
 fn main() {
     dotenvy::dotenv().ok();
 
+    // ── Telemetry: Create shared event bus ───────────────────────────────────
+    let dev_bus = DevBus::new();
+    telemetry::start(dev_bus.clone());
+
     tauri::Builder::default()
-        .setup(|app| {
-            // ── Observation bus ──────────────────────────────────────────────
+        .setup(move |app| {
+            // ── Observation & Fusion buses ─────────────────────────────────────────
             let (obs_tx, obs_rx) = mpsc::channel::<RawObservation>();
+            let (fusion_tx, fusion_rx) = mpsc::channel::<crate::fusion::FusionUpdate>();
 
             // Start background observers
             SystemObserver::new().start(obs_tx.clone());
@@ -141,6 +170,13 @@ fn main() {
             WindowObserver::new().start(obs_tx.clone());
             crate::observation::IdleObserver::new().start(obs_tx.clone());
             crate::observation::IdeServer::start(obs_tx.clone());
+            
+            // Start scaffolded OS observers
+            crate::observation::ClipboardObserver::new().start(obs_tx.clone());
+            crate::observation::BrowserObserver::new().start(obs_tx.clone());
+            crate::observation::NotificationObserver::new().start(obs_tx.clone());
+            crate::observation::AccessibilityObserver::new().start(obs_tx.clone());
+            crate::observation::TerminalObserver::new().start(obs_tx.clone());
 
             // Watch the project workspace for file changes
             if let Ok(current_dir) = std::env::current_dir() {
@@ -156,8 +192,11 @@ fn main() {
             }
 
             // ── Speech engine ────────────────────────────────────────────────
-            let voice = Voice::new(app.handle().clone());
+            let voice = Voice::new_with_adk(app.handle().clone(), dev_bus.clone());
             let speech = SpeechEngine::new(voice);
+
+            // ── Context Fusion Engine ────────────────────────────────────────
+            crate::fusion::ContextFusionEngine::new(obs_rx, fusion_tx, dev_bus.clone()).start();
 
             // ── Brain coordinator ────────────────────────────────────────────
             let personality = PersonalityProfile::default();
@@ -170,13 +209,19 @@ fn main() {
                 .and_then(|p| AiOrchestrator::new(p))
                 .map(Arc::new);
 
+            let pending_user_query = Arc::new(Mutex::new(None));
+            let pending_critical_event = Arc::new(Mutex::new(None));
+
             let brain = BrainCoordinator::new(
                 app.handle().clone(),
-                obs_rx,
+                fusion_rx,
                 obs_tx.clone(),
                 speech,
                 personality,
                 orchestrator,
+                dev_bus.clone(), // Telemetry: additive only
+                pending_user_query.clone(),
+                pending_critical_event.clone(),
             );
 
             // Run brain on a dedicated background thread
@@ -189,6 +234,8 @@ fn main() {
             app.manage(AppState {
                 obs_tx,
                 process: Arc::new(Mutex::new(None)),
+                pending_user_query,
+                pending_critical_event,
             });
 
             // ── Window setup ─────────────────────────────────────────────────
@@ -206,7 +253,7 @@ fn main() {
             poke_pet,
             play_pet_animation,
             move_window_relative,
-            send_user_message,
+            user_query,
             crate::animation::read_animation_file,
         ])
         .run(tauri::generate_context!())

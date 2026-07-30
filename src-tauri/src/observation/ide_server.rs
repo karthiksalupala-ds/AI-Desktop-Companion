@@ -2,11 +2,15 @@ use std::sync::mpsc::Sender;
 use warp::Filter;
 use futures_util::StreamExt;
 use super::raw::{RawObservation, IdePayload};
+use crate::telemetry::{AdkEvent, DevBus};
 
 pub struct IdeServer;
 
 impl IdeServer {
     pub fn start(tx: Sender<RawObservation>) {
+        // ADK: IDE server does not hold a DevBus — observations flow through
+        // the Brain's observation bus and are instrumented there.
+        // Connection/disconnection events are emitted via a side-channel below.
         std::thread::Builder::new()
             .name("ide-server".to_string())
             .spawn(move || {
@@ -32,6 +36,15 @@ impl IdeServer {
 }
 
 async fn handle_connection(mut ws: warp::ws::WebSocket, tx: Sender<RawObservation>) {
+    // Connection established — notify observers via a special IdeEvent
+    let connect_payload = IdePayload {
+        r#type: "ide_connected".to_string(),
+        file: None, line: None, content: None,
+        severity: None, message: None, command: None,
+        stdout: None, stderr: None, exit_code: None,
+    };
+    let _ = tx.send(RawObservation::IdeEvent { payload: connect_payload });
+
     while let Some(result) = ws.next().await {
         match result {
             Ok(msg) => {
@@ -46,4 +59,13 @@ async fn handle_connection(mut ws: warp::ws::WebSocket, tx: Sender<RawObservatio
             }
         }
     }
+
+    // Disconnection — notify observers
+    let disconnect_payload = IdePayload {
+        r#type: "ide_disconnected".to_string(),
+        file: None, line: None, content: None,
+        severity: None, message: None, command: None,
+        stdout: None, stderr: None, exit_code: None,
+    };
+    let _ = tx.send(RawObservation::IdeEvent { payload: disconnect_payload });
 }

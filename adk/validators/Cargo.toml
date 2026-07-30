@@ -1,0 +1,20 @@
+[package]
+name       = "adk-validators"
+version    = "0.1.0"
+edition    = "2021"
+description = "ADK — Static validator for the AI Desktop Companion source tree"
+
+# This is a completely standalone project.
+# It does NOT depend on the production application.
+# It reads the production source as text files.
+
+[[bin]]
+name = "adk-validators"
+path = "src/main.rs"
+
+[dependencies]
+walkdir  = "2"
+regex    = "1"
+colored  = "2"
+serde    = { version = "1", features = ["derive"] }
+serde_json = "1"

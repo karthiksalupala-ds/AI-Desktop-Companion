@@ -1,0 +1,562 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ADK — AI Desktop Companion Developer Kit</title>
+  <meta name="description" content="Enterprise developer dashboard for the AI Desktop Companion. Observable, debuggable, explainable." />
+  <link rel="stylesheet" href="css/dashboard.css" />
+</head>
+<body>
+<div class="app">
+
+  <!-- ══════════════════ HEADER ══════════════════════════════════════════════ -->
+  <header class="header">
+    <div class="header-logo">
+      <div class="logo-icon">🤖</div>
+      AI Desktop Companion
+    </div>
+    <div class="header-sep"></div>
+    <span class="header-badge badge-adk">ADK</span>
+    <span class="header-badge badge-v1">v1.0</span>
+
+    <div class="header-spacer"></div>
+
+    <div class="conn-indicator">
+      <div class="conn-dot" id="conn-dot"></div>
+      <span class="conn-text" id="conn-text">connecting</span>
+      <span style="color:var(--text-3);font-size:10px;margin-left:4px;">ws://127.0.0.1:4822/adk</span>
+    </div>
+
+    <div class="event-counter">
+      Events: <span id="event-count">0</span>
+    </div>
+  </header>
+
+  <!-- ══════════════════ EMOTION BAR ════════════════════════════════════════ -->
+  <div class="emotion-display">
+    <span class="emotion-badge" id="emotion-badge">Neutral</span>
+    <div class="emotion-intensity-wrap">
+      <span>intensity</span>
+      <div class="intensity-bar">
+        <div class="intensity-fill" id="emotion-intensity-fill" style="width:50%"></div>
+      </div>
+      <span id="emotion-valence" style="min-width:80px">valence: +0.00</span>
+    </div>
+    <span id="brain-last-tick" style="font-size:11px;color:var(--text-3);font-family:var(--font-mono)">—</span>
+    <span id="ide-status" style="font-size:11px;margin-left:12px;color:var(--text-3)">IDE: waiting…</span>
+  </div>
+
+  <!-- ══════════════════ MAIN LAYOUT ════════════════════════════════════════ -->
+  <div class="main-layout">
+
+    <!-- ── SIDEBAR ─────────────────────────────────────────────────────────── -->
+    <nav class="sidebar">
+
+      <div class="sidebar-section">
+        <div class="sidebar-section-label">Observability</div>
+        <div class="nav-item active" data-panel="timeline">
+          <span class="nav-icon">📋</span> Timeline
+          <span class="nav-badge" id="nav-badge-timeline">0</span>
+        </div>
+        <div class="nav-item" data-panel="brain">
+          <span class="nav-icon">🧠</span> Brain
+          <span class="nav-badge" id="nav-badge-brain">0</span>
+        </div>
+        <div class="nav-item" data-panel="llm">
+          <span class="nav-icon">✨</span> LLM
+          <span class="nav-badge" id="nav-badge-llm">0</span>
+        </div>
+        <div class="nav-item" data-panel="voice">
+          <span class="nav-icon">🔊</span> Voice
+        </div>
+        <div class="nav-item" data-panel="animation">
+          <span class="nav-icon">🎭</span> Animation
+          <span class="nav-badge" id="nav-badge-anim">0</span>
+        </div>
+      </div>
+
+      <div class="sidebar-section">
+        <div class="sidebar-section-label">State</div>
+        <div class="nav-item" data-panel="worldstate">
+          <span class="nav-icon">🌍</span> WorldState
+        </div>
+        <div class="nav-item" data-panel="signals">
+          <span class="nav-icon">📡</span> Signals
+        </div>
+        <div class="nav-item" data-panel="needs">
+          <span class="nav-icon">💡</span> Needs
+        </div>
+        <div class="nav-item" data-panel="memory">
+          <span class="nav-icon">🗃️</span> Memory
+        </div>
+      </div>
+
+      <div class="sidebar-section">
+        <div class="sidebar-section-label">System</div>
+        <div class="nav-item" data-panel="performance">
+          <span class="nav-icon">📊</span> Performance
+        </div>
+        <div class="nav-item" data-panel="ide">
+          <span class="nav-icon">💻</span> IDE
+          <span class="nav-badge" id="nav-badge-ide">—</span>
+        </div>
+      </div>
+
+      <div class="sidebar-section">
+        <div class="sidebar-section-label">Developer</div>
+        <div class="nav-item" data-panel="architecture">
+          <span class="nav-icon">🗺️</span> Architecture
+        </div>
+        <div class="nav-item" data-panel="validators">
+          <span class="nav-icon">✅</span> Validators
+        </div>
+      </div>
+    </nav>
+
+    <!-- ── MAIN CONTENT ─────────────────────────────────────────────────────── -->
+    <main class="content">
+
+      <!-- ══ TIMELINE ════════════════════════════════════════════════════════ -->
+      <section class="panel active" data-panel="timeline">
+        <div class="panel-header">
+          <span class="panel-title">Event Timeline</span>
+          <span class="panel-subtitle">All subsystem events in chronological order (newest first)</span>
+        </div>
+        <div class="timeline-toolbar">
+          <input type="text" class="search-input" id="timeline-search" placeholder="Search events…" />
+          <div class="filter-chips">
+            <div class="chip chip-brain"   data-filter="brain">Brain</div>
+            <div class="chip chip-llm"     data-filter="llm">LLM</div>
+            <div class="chip chip-voice"   data-filter="voice">Voice</div>
+            <div class="chip chip-anim"    data-filter="anim">Animation</div>
+            <div class="chip chip-context" data-filter="context">Context</div>
+            <div class="chip chip-obs"     data-filter="obs">Observer</div>
+            <div class="chip chip-ide"     data-filter="ide">IDE</div>
+            <div class="chip chip-system"  data-filter="system">System</div>
+          </div>
+        </div>
+        <div class="panel-body">
+          <ul class="timeline-list" id="timeline-list"></ul>
+        </div>
+      </section>
+
+      <!-- ══ BRAIN ══════════════════════════════════════════════════════════ -->
+      <section class="panel" data-panel="brain">
+        <div class="panel-header">
+          <span class="panel-title">🧠 Brain Inspector</span>
+          <span class="panel-subtitle">Why the Brain selected this behavior — all 17 candidate scores</span>
+        </div>
+        <div class="panel-body">
+          <div id="brain-decision-container">
+            <div class="empty-state">
+              <div class="empty-icon">🧠</div>
+              <div class="empty-text">Waiting for first brain decision…</div>
+              <div class="empty-sub">Connect the app and a brain_decision event will appear here</div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ══ LLM ════════════════════════════════════════════════════════════ -->
+      <section class="panel" data-panel="llm">
+        <div class="panel-header">
+          <span class="panel-title">✨ LLM Inspector</span>
+          <span class="panel-subtitle">Why LLM was called or skipped, response latency, speech output</span>
+        </div>
+        <div class="panel-body" style="overflow:hidden;display:flex;flex-direction:column;">
+          <div class="llm-stats-row" id="llm-stats-row">
+            <div class="stat-card"><div class="stat-label">Total Calls</div><div class="stat-value blue">0</div></div>
+            <div class="stat-card"><div class="stat-label">Skipped</div><div class="stat-value yellow">0</div></div>
+            <div class="stat-card"><div class="stat-label">Errors</div><div class="stat-value">0</div></div>
+            <div class="stat-card"><div class="stat-label">Avg Latency</div><div class="stat-value">—ms</div></div>
+          </div>
+          <div style="overflow-y:auto;flex:1;">
+            <table class="llm-table">
+              <thead>
+                <tr>
+                  <th>Time</th>
+                  <th>Behavior</th>
+                  <th>Status</th>
+                  <th>Latency</th>
+                  <th>Output / Reason</th>
+                </tr>
+              </thead>
+              <tbody id="llm-table-body">
+                <tr><td colspan="5" style="color:var(--text-3);text-align:center;padding:24px">Waiting for LLM events…</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- ══ VOICE ══════════════════════════════════════════════════════════ -->
+      <section class="panel" data-panel="voice">
+        <div class="panel-header">
+          <span class="panel-title">🔊 Voice Inspector</span>
+          <span class="panel-subtitle">Why Voice spoke, which provider, duration, fallback history</span>
+        </div>
+        <div class="panel-body">
+          <div class="voice-current">
+            <div style="font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.08em;color:var(--text-3);margin-bottom:8px;display:flex;align-items:center;gap:8px;">
+              Current Speech
+              <div class="conn-dot" id="voice-status-dot" style="margin-left:4px"></div>
+            </div>
+            <div class="voice-text empty" id="voice-current-text">No active speech</div>
+            <div class="voice-meta-row">
+              <span class="tag tag-gray" id="voice-provider">—</span>
+            </div>
+          </div>
+
+          <div class="llm-stats-row" id="voice-stats" style="border-top:1px solid var(--border)">
+            <div class="stat-card"><div class="stat-label">Utterances</div><div class="stat-value purple">0</div></div>
+            <div class="stat-card"><div class="stat-label">Avg Duration</div><div class="stat-value">—ms</div></div>
+            <div class="stat-card"><div class="stat-label">Fallbacks</div><div class="stat-value">0</div></div>
+          </div>
+
+          <div style="padding:12px 16px;">
+            <div style="font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.08em;color:var(--text-3);margin-bottom:8px;">Recent Utterances</div>
+            <div id="voice-history"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ══ ANIMATION ══════════════════════════════════════════════════════ -->
+      <section class="panel" data-panel="animation">
+        <div class="panel-header">
+          <span class="panel-title">🎭 Animation Inspector</span>
+          <span class="panel-subtitle">Why this animation was selected — behavior mapping history</span>
+        </div>
+        <div class="panel-body">
+          <div class="anim-current">
+            <div style="font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.08em;color:var(--text-3);margin-bottom:8px">Current Animation</div>
+            <div class="anim-name empty" id="anim-current-name">Waiting for first animation…</div>
+          </div>
+          <div class="anim-history">
+            <div class="anim-history-title">Animation History</div>
+            <div id="anim-history-list"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ══ WORLDSTATE ═════════════════════════════════════════════════════ -->
+      <section class="panel" data-panel="worldstate">
+        <div class="panel-header">
+          <span class="panel-title">🌍 WorldState Inspector</span>
+          <span class="panel-subtitle">Live snapshot — highlighted fields changed since last update</span>
+        </div>
+        <div class="panel-body">
+          <div class="ws-grid" id="worldstate-grid"></div>
+          <div style="padding:12px 16px;border-top:1px solid var(--border)">
+            <div style="font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.08em;color:var(--text-3);margin-bottom:8px">Active Signals</div>
+            <div id="ws-active-signals" style="display:flex;gap:6px;flex-wrap:wrap"><span class="muted">none yet</span></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ══ SIGNALS ════════════════════════════════════════════════════════ -->
+      <section class="panel" data-panel="signals">
+        <div class="panel-header">
+          <span class="panel-title">📡 Signals Inspector</span>
+          <span class="panel-subtitle">Context signals that reached the brain — only signals above 0.60 confidence</span>
+        </div>
+        <div class="panel-body">
+          <div class="signals-list" id="signals-list">
+            <div class="empty-state">
+              <div class="empty-icon">📡</div>
+              <div class="empty-text">Waiting for signals…</div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ══ NEEDS ══════════════════════════════════════════════════════════ -->
+      <section class="panel" data-panel="needs">
+        <div class="panel-header">
+          <span class="panel-title">💡 Needs Inspector</span>
+          <span class="panel-subtitle">Six internal needs — Red = urgent (below threshold)</span>
+        </div>
+        <div class="panel-body">
+          <div class="needs-grid" id="needs-grid">
+            <div class="empty-state" style="grid-column:1/-1">
+              <div class="empty-icon">💡</div>
+              <div class="empty-text">Waiting for needs data…</div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ══ MEMORY ═════════════════════════════════════════════════════════ -->
+      <section class="panel" data-panel="memory">
+        <div class="panel-header">
+          <span class="panel-title">🗃️ Memory Inspector</span>
+          <span class="panel-subtitle">Short-term behavior memory and session flags</span>
+        </div>
+        <div class="panel-body">
+          <div class="memory-section">
+            <div class="memory-section-title">Session Flags</div>
+            <div class="session-flags" id="memory-session-flags">
+              <div class="flag">greeted_today</div>
+              <div class="flag">celebrated_this_build</div>
+            </div>
+            <div class="memory-section-title">Short-Term Memory (last 50 events)</div>
+            <div class="memory-event-list" id="memory-event-list"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ══ PERFORMANCE ════════════════════════════════════════════════════ -->
+      <section class="panel" data-panel="performance">
+        <div class="panel-header">
+          <span class="panel-title">📊 Performance</span>
+          <span class="panel-subtitle">CPU, RAM, brain tick latency, LLM latency — 60-sample rolling window</span>
+        </div>
+        <div class="perf-grid">
+          <div class="perf-chart-card">
+            <div class="perf-chart-title">CPU Usage <span id="perf-cpu-val" style="font-family:var(--font-mono)">—</span></div>
+            <div class="perf-canvas-wrap"><canvas id="perf-cpu-canvas" class="perf-canvas"></canvas></div>
+          </div>
+          <div class="perf-chart-card">
+            <div class="perf-chart-title">RAM Usage <span id="perf-ram-val" style="font-family:var(--font-mono)">—</span></div>
+            <div class="perf-canvas-wrap"><canvas id="perf-ram-canvas" class="perf-canvas"></canvas></div>
+          </div>
+          <div class="perf-chart-card">
+            <div class="perf-chart-title">Brain Tick <span id="perf-tick-val" style="font-family:var(--font-mono)">—</span></div>
+            <div class="perf-canvas-wrap"><canvas id="perf-tick-canvas" class="perf-canvas"></canvas></div>
+          </div>
+          <div class="perf-chart-card">
+            <div class="perf-chart-title">LLM Latency <span id="perf-llm-val" style="font-family:var(--font-mono)">—</span></div>
+            <div class="perf-canvas-wrap"><canvas id="perf-llm-canvas" class="perf-canvas"></canvas></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ══ IDE ════════════════════════════════════════════════════════════ -->
+      <section class="panel" data-panel="ide">
+        <div class="panel-header">
+          <span class="panel-title">💻 IDE Inspector</span>
+          <span class="panel-subtitle">VS Code extension events — file changes, diagnostics, cursor</span>
+        </div>
+        <div class="panel-body">
+          <div style="padding:16px">
+            <div class="stat-card" style="background:var(--bg-2);border:1px solid var(--border);border-radius:var(--radius-lg);margin-bottom:16px">
+              <div class="stat-label">Extension Connection</div>
+              <div class="stat-value" id="ide-status-large" style="font-size:14px;color:var(--text-3)">Waiting for VS Code extension…</div>
+              <div class="stat-sub" style="margin-top:4px">Extension connects on <span class="mono" style="color:var(--accent)">ws://127.0.0.1:4821/ws</span></div>
+            </div>
+            <div style="font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.08em;color:var(--text-3);margin-bottom:8px">Recent IDE Events</div>
+            <div id="ide-event-list"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ══ ARCHITECTURE ═══════════════════════════════════════════════════ -->
+      <section class="panel" data-panel="architecture">
+        <div class="panel-header">
+          <span class="panel-title">🗺️ Architecture</span>
+          <span class="panel-subtitle">13-subsystem data flow — Production → Instrumentation → ADK</span>
+        </div>
+        <div class="arch-canvas-wrap panel-body">
+          <svg class="arch-diagram" viewBox="0 0 880 600" xmlns="http://www.w3.org/2000/svg">
+            <defs>
+              <marker id="arr" markerWidth="8" markerHeight="6" refX="6" refY="3" orient="auto">
+                <polygon points="0 0, 8 3, 0 6" fill="#444c56"/>
+              </marker>
+              <marker id="arr-green" markerWidth="8" markerHeight="6" refX="6" refY="3" orient="auto">
+                <polygon points="0 0, 8 3, 0 6" fill="#3fb950"/>
+              </marker>
+            </defs>
+            <style>
+              text { font-family: JetBrains Mono, monospace; font-size: 11px; fill: #c9d1d9; }
+              .box { rx: 6; ry: 6; }
+              .label { font-size: 10px; fill: #8b949e; }
+              .big   { font-size: 13px; font-weight: 600; }
+            </style>
+
+            <!-- Production Layer -->
+            <text x="20" y="24" class="label">PRODUCTION (src-tauri/)</text>
+
+            <!-- Observers -->
+            <rect class="box" x="20" y="35" width="130" height="36" fill="#1a2d1a" stroke="#3fb950"/>
+            <text x="40" y="56" fill="#7ee787">Observers (5)</text>
+            <text x="40" y="68" class="label">Window/System/Idle/IDE/File</text>
+
+            <!-- Arrows from Observers to Aggregator -->
+            <line x1="150" y1="53" x2="200" y2="53" stroke="#444c56" stroke-width="1.5" marker-end="url(#arr)"/>
+
+            <!-- ContextAggregator -->
+            <rect class="box" x="200" y="35" width="130" height="36" fill="#1a2a3a" stroke="#79c0ff"/>
+            <text x="215" y="56" fill="#79c0ff">ContextAggregator</text>
+            <text x="215" y="68" class="label">WorldState + Signals</text>
+
+            <!-- Arrow to Brain -->
+            <line x1="330" y1="53" x2="380" y2="53" stroke="#444c56" stroke-width="1.5" marker-end="url(#arr)"/>
+
+            <!-- BrainCoordinator -->
+            <rect class="box" x="380" y="20" width="150" height="80" fill="#1a3a20" stroke="#3fb950" stroke-width="2"/>
+            <text x="400" y="45" fill="#7ee787" class="big">BrainCoordinator</text>
+            <text x="400" y="60" class="label">EmotionEngine</text>
+            <text x="400" y="73" class="label">NeedsEngine</text>
+            <text x="400" y="86" class="label">MemoryBank</text>
+
+            <!-- Arrow to Decision -->
+            <line x1="530" y1="60" x2="580" y2="60" stroke="#444c56" stroke-width="1.5" marker-end="url(#arr)"/>
+
+            <!-- DecisionEngine -->
+            <rect class="box" x="580" y="35" width="140" height="36" fill="#2a1a40" stroke="#bc8cff"/>
+            <text x="600" y="57" fill="#bc8cff">DecisionEngine</text>
+
+            <!-- Arrow down to behaviors -->
+            <line x1="650" y1="71" x2="650" y2="110" stroke="#444c56" stroke-width="1.5" marker-end="url(#arr)"/>
+
+            <!-- BehaviorRegistry -->
+            <rect class="box" x="580" y="110" width="140" height="36" fill="#2a2008" stroke="#ffa657"/>
+            <text x="600" y="132" fill="#ffa657">BehaviorRegistry</text>
+
+            <!-- Down to LLM -->
+            <line x1="580" y1="128" x2="450" y2="160" stroke="#444c56" stroke-width="1.5" marker-end="url(#arr)"/>
+
+            <!-- LlmOrchestrator -->
+            <rect class="box" x="370" y="160" width="150" height="36" fill="#0d2a40" stroke="#79c0ff"/>
+            <text x="385" y="182" fill="#79c0ff">LlmOrchestrator</text>
+
+            <!-- Down to Voice -->
+            <line x1="445" y1="196" x2="380" y2="240" stroke="#444c56" stroke-width="1.5" marker-end="url(#arr)"/>
+
+            <!-- VoiceManager -->
+            <rect class="box" x="280" y="240" width="130" height="36" fill="#2a1a40" stroke="#d2a8ff"/>
+            <text x="300" y="262" fill="#d2a8ff">VoiceManager</text>
+
+            <!-- AnimationRegistry -->
+            <rect class="box" x="450" y="240" width="140" height="36" fill="#2a2008" stroke="#ffa657"/>
+            <text x="465" y="262" fill="#ffa657">AnimationRegistry</text>
+
+            <!-- SpeechEngine -->
+            <rect class="box" x="140" y="240" width="130" height="36" fill="#21262d" stroke="#444c56"/>
+            <text x="155" y="262">SpeechEngine</text>
+
+            <!-- VS Code Extension -->
+            <rect class="box" x="20" y="160" width="130" height="36" fill="#0a2a15" stroke="#39d353"/>
+            <text x="35" y="182" fill="#39d353">VS Code Ext.</text>
+            <text x="35" y="194" class="label">ws://4821/ws</text>
+            <line x1="150" y1="178" x2="200" y2="100" stroke="#39d353" stroke-width="1" stroke-dasharray="4,3" marker-end="url(#arr)"/>
+
+            <!-- ──────────────── Instrumentation Layer ──────────────── -->
+            <rect x="15" y="310" width="560" height="2" fill="#1f6feb"/>
+            <text x="20" y="325" class="label" fill="#58a6ff">▼ INSTRUMENTATION BOUNDARY (src-tauri/src/adk/)</text>
+
+            <!-- DevBus -->
+            <rect class="box" x="240" y="335" width="130" height="36" fill="#0d2040" stroke="#58a6ff" stroke-width="2"/>
+            <text x="262" y="357" fill="#58a6ff">DevBus</text>
+            <text x="262" y="369" class="label">broadcast channel</text>
+
+            <!-- ADK WS Server -->
+            <rect class="box" x="410" y="335" width="150" height="36" fill="#0d2040" stroke="#58a6ff"/>
+            <text x="430" y="357" fill="#58a6ff">ADK WS Server</text>
+            <text x="430" y="369" class="label">ws://4822/adk</text>
+
+            <!-- emit arrows from brain/voice to DevBus -->
+            <line x1="445" y1="100" x2="300" y2="335" stroke="#1f6feb" stroke-width="1" stroke-dasharray="3,3" marker-end="url(#arr-green)"/>
+            <line x1="345" y1="258" x2="305" y2="335" stroke="#1f6feb" stroke-width="1" stroke-dasharray="3,3" marker-end="url(#arr-green)"/>
+
+            <!-- DevBus to ADK Server -->
+            <line x1="370" y1="353" x2="410" y2="353" stroke="#58a6ff" stroke-width="1.5" marker-end="url(#arr-green)"/>
+
+            <!-- ──────────────── ADK Layer ──────────────── -->
+            <rect x="15" y="395" width="560" height="2" fill="#3fb950"/>
+            <text x="20" y="410" class="label" fill="#7ee787">▼ ADK BOUNDARY (adk/dashboard/)</text>
+
+            <!-- Dashboard -->
+            <rect class="box" x="240" y="420" width="320" height="60" fill="#0a1a0a" stroke="#3fb950" stroke-width="2"/>
+            <text x="270" y="445" fill="#7ee787" class="big">ADK Dashboard</text>
+            <text x="270" y="460" class="label">Timeline · Brain · LLM · Voice · Animation</text>
+            <text x="270" y="473" class="label">WorldState · Signals · Needs · Memory · Performance</text>
+
+            <!-- Server to Dashboard -->
+            <line x1="485" y1="371" x2="485" y2="420" stroke="#3fb950" stroke-width="1.5" marker-end="url(#arr-green)"/>
+
+            <!-- Validators -->
+            <rect class="box" x="20" y="420" width="150" height="60" fill="#1a1208" stroke="#d29922"/>
+            <text x="40" y="445" fill="#d29922">Validators</text>
+            <text x="40" y="460" class="label">adk/validators/</text>
+            <text x="40" y="473" class="label">Standalone Rust CLI</text>
+
+            <!-- Legend -->
+            <rect x="600" y="35" width="270" height="200" fill="#161b22" stroke="#30363d" rx="6"/>
+            <text x="620" y="60" fill="#c9d1d9" font-size="12" font-weight="600">Legend</text>
+            <rect x="620" y="75" width="12" height="12" fill="#1a3a20" stroke="#3fb950" rx="2"/>
+            <text x="640" y="86">Brain / Context</text>
+            <rect x="620" y="95" width="12" height="12" fill="#0d2a40" stroke="#79c0ff" rx="2"/>
+            <text x="640" y="106">LLM / IDE</text>
+            <rect x="620" y="115" width="12" height="12" fill="#2a1a40" stroke="#d2a8ff" rx="2"/>
+            <text x="640" y="126">Voice</text>
+            <rect x="620" y="135" width="12" height="12" fill="#2a2008" stroke="#ffa657" rx="2"/>
+            <text x="640" y="146">Animation</text>
+            <rect x="620" y="155" width="12" height="12" fill="#0d2040" stroke="#58a6ff" rx="2"/>
+            <text x="640" y="166">Instrumentation</text>
+            <rect x="620" y="175" width="12" height="12" fill="#0a1a0a" stroke="#3fb950" rx="2"/>
+            <text x="640" y="186">ADK</text>
+            <line x1="620" y1="200" x2="640" y2="200" stroke="#58a6ff" stroke-width="1.5" stroke-dasharray="3,3"/>
+            <text x="645" y="204">emit (additive)</text>
+            <line x1="620" y1="220" x2="640" y2="220" stroke="#3fb950" stroke-width="1.5"/>
+            <text x="645" y="224">data flow</text>
+          </svg>
+        </div>
+      </section>
+
+      <!-- ══ VALIDATORS ═════════════════════════════════════════════════════ -->
+      <section class="panel" data-panel="validators">
+        <div class="panel-header">
+          <span class="panel-title">✅ Validators</span>
+          <span class="panel-subtitle">Architecture, quality, and coupling validation — standalone Rust CLI</span>
+        </div>
+        <div class="validator-controls">
+          <button class="btn btn-primary" id="btn-run-validators">▶ How to Run</button>
+          <span style="color:var(--text-3);font-size:12px">Run <span class="mono" style="color:var(--accent)">cargo run</span> in <span class="mono" style="color:var(--accent)">adk/validators/</span></span>
+        </div>
+        <div class="validator-output" id="validator-output">
+          <div class="validator-line-info">Click "How to Run" for instructions.</div>
+          <br/>
+          <div class="validator-line-info">Or run directly:</div>
+          <br/>
+          <div class="validator-line-header">  cd c:\projects\pet\adk\validators</div>
+          <div class="validator-line-header">  cargo run</div>
+          <br/>
+          <div class="validator-line-info">The validator checks:</div>
+          <div class="validator-line-ok">  ✓ Architecture rules (no ADK imports in production)</div>
+          <div class="validator-line-ok">  ✓ Module coupling (independence of subsystems)</div>
+          <div class="validator-line-ok">  ✓ Code quality (file length, complexity)</div>
+          <div class="validator-line-ok">  ✓ Dead module detection</div>
+          <div class="validator-line-ok">  ✓ Dependency direction</div>
+        </div>
+      </section>
+
+    </main>
+  </div>
+
+  <!-- ══════════════════ STATUS BAR ════════════════════════════════════════ -->
+  <footer class="status-bar disconnected" id="status-bar">
+    <span class="status-item">ADK v1.0</span>
+    <div class="status-sep"></div>
+    <span class="status-item">Port: <strong id="status-port">offline</strong></span>
+    <div class="status-sep"></div>
+    <span class="status-item">Last: <strong id="status-last-event">—</strong></span>
+    <div class="status-sep"></div>
+    <span class="status-item" id="status-ts">—</span>
+    <div style="flex:1"></div>
+    <span class="status-item" id="status-clock"></span>
+  </footer>
+
+</div>
+
+<!-- Scripts — order matters: foundation first -->
+<script src="js/connection.js"></script>
+<script src="js/charts.js"></script>
+<script src="js/timeline.js"></script>
+<script src="js/brain.js"></script>
+<script src="js/llm.js"></script>
+<script src="js/voice.js"></script>
+<script src="js/inspectors.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>

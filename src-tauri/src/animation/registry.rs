@@ -31,7 +31,7 @@ impl AnimationRegistry {
         if let Ok(entries) = fs::read_dir(path) {
             for entry in entries.flatten() {
                 if let Some(name) = entry.file_name().to_str() {
-                    if name.ends_with(".fbx") && name != "Animation_Walking_withSkin.fbx" {
+                    if name.ends_with(".fbx") {
                         all_files.push(name.to_string());
                     }
                 }
@@ -68,6 +68,7 @@ impl AnimationRegistry {
                 BehaviorKind::Investigate => lower.contains("torch") || lower.contains("tablet") || lower.contains("look") || lower.contains("crawl"),
                 BehaviorKind::Ask | BehaviorKind::CheckIn | BehaviorKind::ConversationalReply | BehaviorKind::ExplainError | BehaviorKind::CommentOnActivity | BehaviorKind::SuggestCode => lower.contains("talk") || lower.contains("nod"),
                 BehaviorKind::Dance => lower.contains("dance") || lower.contains("flair"),
+                BehaviorKind::Pace | BehaviorKind::Wander => lower.contains("walking"),
             };
             if is_match {
                 matches.push(file.clone());

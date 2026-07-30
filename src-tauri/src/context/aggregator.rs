@@ -1,8 +1,11 @@
-use serde::{Deserialize, Serialize};
-use crate::observation::raw::RawObservation;
+use super::intent::Intent;
 use super::interpreter::ContextInterpreter;
 use super::signal::ContextSignal;
 use super::snapshot::ContextSnapshot;
+use crate::observation::raw::RawObservation;
+use serde::{Deserialize, Serialize};
+use std::collections::VecDeque;
+use std::time::{Duration, Instant};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct WorldState {
@@ -14,7 +17,7 @@ pub struct WorldState {
     pub network_bytes_in: u64,
     pub network_bytes_out: u64,
     pub last_file_saved: String,
-    
+
     // Abstracted context
     pub is_coding: bool,
     pub is_browsing: bool,
@@ -32,6 +35,9 @@ pub struct WorldState {
     pub last_build_exit_code: Option<i32>,
     pub last_build_duration_ms: Option<u64>,
     pub last_diagnostic: Option<String>,
+
+    // Derived Intent
+    pub current_intent: Intent,
 }
 
 impl WorldState {
@@ -57,7 +63,45 @@ impl WorldState {
             last_build_exit_code: None,
             last_build_duration_ms: None,
             last_diagnostic: None,
+            current_intent: Intent::None,
         }
+    }
+}
+
+pub struct ObservationHistory {
+    signals: VecDeque<(Instant, ContextSignal)>,
+    window: Duration,
+}
+
+impl ObservationHistory {
+    pub fn new(window_secs: u64) -> Self {
+        Self {
+            signals: VecDeque::new(),
+            window: Duration::from_secs(window_secs),
+        }
+    }
+
+    pub fn add(&mut self, signal: ContextSignal) {
+        self.signals.push_back((Instant::now(), signal));
+        self.prune();
+    }
+
+    pub fn prune(&mut self) {
+        let now = Instant::now();
+        while let Some(&(t, _)) = self.signals.front() {
+            if now.duration_since(t) > self.window {
+                self.signals.pop_front();
+            } else {
+                break;
+            }
+        }
+    }
+
+    pub fn count_recent<F>(&self, check: F) -> usize
+    where
+        F: Fn(&ContextSignal) -> bool,
+    {
+        self.signals.iter().filter(|(_, s)| check(s)).count()
     }
 }
 
@@ -65,6 +109,7 @@ pub struct ContextAggregator {
     pub world_state: WorldState,
     interpreter: ContextInterpreter,
     snapshot: ContextSnapshot,
+    history: ObservationHistory,
 }
 
 impl ContextAggregator {
@@ -73,6 +118,7 @@ impl ContextAggregator {
             world_state: WorldState::new(),
             interpreter: ContextInterpreter::new(),
             snapshot: ContextSnapshot::new(),
+            history: ObservationHistory::new(60), // 60-second rolling window
         }
     }
 
@@ -86,7 +132,8 @@ impl ContextAggregator {
             if confidence >= 0.60 {
                 significant.push(signal.clone());
             }
-            self.snapshot.add_signal(signal, confidence);
+            self.snapshot.add_signal(signal.clone(), confidence);
+            self.history.add(signal);
         }
 
         // Update the world state snapshot of active signals
@@ -94,16 +141,26 @@ impl ContextAggregator {
 
         match obs {
             RawObservation::ActiveWindowChanged { title, app_name } => {
-                if self.world_state.active_app != *app_name || self.world_state.active_window_title != *title {
+                if self.world_state.active_app != *app_name
+                    || self.world_state.active_window_title != *title
+                {
                     self.world_state.active_app = app_name.clone();
                     self.world_state.active_window_title = title.clone();
-                    
+
                     let lower = app_name.to_lowercase();
                     let title_lower = title.to_lowercase();
 
-                    self.world_state.is_coding = lower.contains("code") || lower.contains("devenv") || lower.contains("rustrover") || lower.contains("idea") || title_lower.contains("visual studio");
-                    self.world_state.is_terminal = lower.contains("terminal") || lower.contains("powershell") || lower.contains("cmd");
-                    self.world_state.is_browsing = lower.contains("chrome") || lower.contains("edge") || lower.contains("firefox");
+                    self.world_state.is_coding = lower.contains("code")
+                        || lower.contains("devenv")
+                        || lower.contains("rustrover")
+                        || lower.contains("idea")
+                        || title_lower.contains("visual studio");
+                    self.world_state.is_terminal = lower.contains("terminal")
+                        || lower.contains("powershell")
+                        || lower.contains("cmd");
+                    self.world_state.is_browsing = lower.contains("chrome")
+                        || lower.contains("edge")
+                        || lower.contains("firefox");
                 }
             }
             RawObservation::UserIdleSeconds { secs } => {
@@ -118,7 +175,10 @@ impl ContextAggregator {
             RawObservation::MemoryPressure { used_mb, .. } => {
                 self.world_state.used_memory_mb = *used_mb;
             }
-            RawObservation::NetworkUsage { bytes_in, bytes_out } => {
+            RawObservation::NetworkUsage {
+                bytes_in,
+                bytes_out,
+            } => {
                 self.world_state.network_bytes_in = *bytes_in;
                 self.world_state.network_bytes_out = *bytes_out;
             }
@@ -155,7 +215,7 @@ impl ContextAggregator {
                             self.world_state.active_terminal_command = Some(cmd.clone());
                         }
                         self.world_state.last_build_exit_code = payload.exit_code;
-                        
+
                         // We also need to emit new signals based on this.
                         // The IdeServer or Aggregator should deserialize the terminal_session payload's stdout.
                         // Since Aggregator only updates WorldState and returns `significant` signals,
@@ -174,10 +234,12 @@ impl ContextAggregator {
                                 }
 
                                 if let Some(errs) = session["errors"].as_u64() {
-                                    self.world_state.active_ide_diagnostics_error_count = errs as u32;
+                                    self.world_state.active_ide_diagnostics_error_count =
+                                        errs as u32;
                                 }
                                 if let Some(warns) = session["warnings"].as_u64() {
-                                    self.world_state.active_ide_diagnostics_warning_count = warns as u32;
+                                    self.world_state.active_ide_diagnostics_warning_count =
+                                        warns as u32;
                                 }
                                 if let Some(dur) = session["duration_ms"].as_u64() {
                                     self.world_state.last_build_duration_ms = Some(dur);
@@ -186,8 +248,15 @@ impl ContextAggregator {
                                 if let Some(diagnostics) = session["diagnostics"].as_array() {
                                     if !diagnostics.is_empty() {
                                         let d = &diagnostics[0];
-                                        if let (Some(f), Some(l), Some(m)) = (d["file"].as_str(), d["line"].as_u64(), d["message"].as_str()) {
-                                            self.world_state.last_diagnostic = Some(format!("File: {}\nLine: {}\nError: {}", f, l, m));
+                                        if let (Some(f), Some(l), Some(m)) = (
+                                            d["file"].as_str(),
+                                            d["line"].as_u64(),
+                                            d["message"].as_str(),
+                                        ) {
+                                            self.world_state.last_diagnostic = Some(format!(
+                                                "File: {}\nLine: {}\nError: {}",
+                                                f, l, m
+                                            ));
                                         }
                                     }
                                 }
@@ -203,6 +272,37 @@ impl ContextAggregator {
             _ => {}
         }
 
+        self.history.prune();
+        self.update_intent();
+
         significant
+    }
+
+    fn update_intent(&mut self) {
+        let h = &self.history;
+
+        let build_fails = h.count_recent(|s| matches!(s, ContextSignal::BuildFailed { .. }));
+        let build_success = h.count_recent(|s| matches!(s, ContextSignal::BuildSucceeded));
+        let saves = h.count_recent(|s| matches!(s, ContextSignal::WritingCode { .. }));
+        let chat = h.count_recent(|s| matches!(s, ContextSignal::UserChat { .. }));
+        let stuck = h.count_recent(|s| matches!(s, ContextSignal::ProcessStuck));
+
+        if build_success > 0 {
+            self.world_state.current_intent = Intent::CompletedTask;
+        } else if build_fails >= 2 {
+            self.world_state.current_intent = Intent::Debugging;
+        } else if build_fails >= 4 || stuck >= 1 {
+            self.world_state.current_intent = Intent::Frustrated;
+        } else if saves >= 5 {
+            self.world_state.current_intent = Intent::DeeplyFocused;
+        } else if chat > 0 {
+            self.world_state.current_intent = Intent::Chatting;
+        } else if self.world_state.idle_secs > 300 {
+            self.world_state.current_intent = Intent::Idle;
+        } else if self.world_state.is_coding {
+            self.world_state.current_intent = Intent::Active;
+        } else {
+            self.world_state.current_intent = Intent::None;
+        }
     }
 }

@@ -43,6 +43,13 @@ pub enum RawObservation {
 
     // ── VS Code Integration ─────────────────────────────────────────────────
     IdeEvent              { payload: IdePayload },
+
+    // ── New Fused Sensors (Scaffolded) ──────────────────────────────────────
+    ClipboardCopied       { text_snippet: Option<String> },
+    BrowserNavigated      { url: String, title: String },
+    NotificationReceived  { app: String, summary: String },
+    AccessibilityEvent    { element: String, action: String },
+    TerminalOutput        { window: String, snippet: String },
 }
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -57,4 +64,58 @@ pub struct IdePayload {
     pub stdout: Option<String>,
     pub stderr: Option<String>,
     pub exit_code: Option<i32>,
+}
+
+pub fn obs_kind_label(obs: &RawObservation) -> &'static str {
+    match obs {
+        RawObservation::ProcessStarted { .. }     => "ProcessStarted",
+        RawObservation::ProcessOutput { .. }      => "ProcessOutput",
+        RawObservation::ProcessExited { .. }      => "ProcessExited",
+        RawObservation::ProcessSilent { .. }      => "ProcessSilent",
+        RawObservation::ProcessLongRunning { .. } => "ProcessLongRunning",
+        RawObservation::ProcessTimedOut { .. }    => "ProcessTimedOut",
+        RawObservation::ProcessCancelled          => "ProcessCancelled",
+        RawObservation::ProcessSpawnFailed { .. } => "ProcessSpawnFailed",
+        RawObservation::CpuUsage { .. }           => "CpuUsage",
+        RawObservation::MemoryPressure { .. }     => "MemoryPressure",
+        RawObservation::BatteryStatus { .. }      => "BatteryStatus",
+        RawObservation::NetworkUsage { .. }       => "NetworkUsage",
+        RawObservation::UserIdleSeconds { .. }    => "UserIdle",
+        RawObservation::UserResumed               => "UserResumed",
+        RawObservation::ClockTick { .. }          => "ClockTick",
+        RawObservation::ActiveWindowChanged { .. }=> "WindowChanged",
+        RawObservation::FileSaved { .. }          => "FileSaved",
+        RawObservation::UserMessage { .. }        => "UserMessage",
+        RawObservation::AiMessage { .. }          => "AiMessage",
+        RawObservation::IdeEvent { .. }           => "IdeEvent",
+        RawObservation::ClipboardCopied { .. }    => "ClipboardCopied",
+        RawObservation::BrowserNavigated { .. }   => "BrowserNavigated",
+        RawObservation::NotificationReceived { .. } => "NotificationReceived",
+        RawObservation::AccessibilityEvent { .. } => "AccessibilityEvent",
+        RawObservation::TerminalOutput { .. }     => "TerminalOutput",
+    }
+}
+
+pub fn obs_summary(obs: &RawObservation) -> String {
+    match obs {
+        RawObservation::ProcessStarted { command } => format!("cmd={}", command),
+        RawObservation::ProcessExited { code }     => format!("code={:?}", code),
+        RawObservation::CpuUsage { percent }       => format!("{:.1}%", percent),
+        RawObservation::MemoryPressure { used_mb, total_mb } => format!("{}/{}MB", used_mb, total_mb),
+        RawObservation::UserIdleSeconds { secs }   => format!("idle={}s", secs),
+        RawObservation::ClockTick { hour }         => format!("hour={}", hour),
+        RawObservation::ActiveWindowChanged { app_name, .. } => format!("app={}", app_name),
+        RawObservation::FileSaved { path, .. }     => {
+            let name = std::path::Path::new(path)
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or(path);
+            format!("file={}", name)
+        }
+        RawObservation::UserMessage { text } => format!("\"{}\"", &text[..text.len().min(60)]),
+        RawObservation::IdeEvent { payload } => format!("type={}", payload.r#type),
+        RawObservation::BrowserNavigated { url, .. } => format!("url={}", url),
+        RawObservation::NotificationReceived { app, .. } => format!("app={}", app),
+        _ => String::new(),
+    }
 }

@@ -12,15 +12,7 @@
     "@tauri-apps/cli": "^2.0.0"
   },
   "dependencies": {
+    "playwright-core": "^1.62.0",
     "three": "^0.185.1"
   }
 }
- 
- 
- 
- 
- 
- 
- 
- 
- 

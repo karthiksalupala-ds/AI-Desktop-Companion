@@ -1,5 +1,6 @@
 use crate::behavior::BehaviorKind;
 use crate::context::signal::ContextSignal;
+use crate::context::Intent;
 use crate::context::WorldState;
 use crate::emotion::state::{EmotionalState, Mood};
 use crate::memory::MemoryBank;
@@ -8,84 +9,84 @@ use crate::personality::PersonalityProfile;
 
 /// Input snapshot assembled by the Brain before each decision cycle.
 pub struct WorldInput<'a> {
-    pub context:     &'a WorldState,
-    pub emotion:     &'a EmotionalState,
-    pub memory:      &'a MemoryBank,
-    pub needs:       &'a NeedsEngine,
+    pub context: &'a WorldState,
+    pub emotion: &'a EmotionalState,
+    pub memory: &'a MemoryBank,
+    pub needs: &'a NeedsEngine,
     pub personality: &'a PersonalityProfile,
 }
 
 /// Compute the total weight for a behavior candidate.
 /// weight = context + emotion + personality + need - memory_penalty + jitter
 pub fn score(behavior: BehaviorKind, world: &WorldInput<'_>) -> f32 {
-    let ctx  = context_score(behavior, world);
-    let emo  = emotion_score(behavior, world.emotion);
+    let ctx = intent_score(behavior, world);
+    let emo = emotion_score(behavior, world.emotion);
     let pers = personality_score(behavior, world.personality);
     let need = need_score(behavior, world.needs);
-    let mem  = memory_penalty(behavior, world.memory);
+    let mem = memory_penalty(behavior, world.memory);
 
     let base = ctx + emo + pers + need - mem;
-    let jitter = (rand::random::<f32>() * 0.10) - 0.05;
-    (base + jitter).max(0.0)
+    base.max(0.0)
+}
+
+pub fn calculate_reaction_threshold(world: &WorldInput<'_>) -> f32 {
+    match world.context.current_intent {
+        Intent::DeeplyFocused => 1.8,
+        Intent::Debugging => 1.2,
+        Intent::Frustrated => 0.8,
+        Intent::Idle => 0.5,
+        Intent::Chatting => 0.1,
+        Intent::Learning => 1.0,
+        Intent::CompletedTask => 0.4,
+        Intent::NeedsEncouragement => 0.6,
+        Intent::Active => 1.0,
+        Intent::None => 1.5,
+    }
 }
 
 // ── Context Score ────────────────────────────────────────────────────────────
 
-fn context_score(behavior: BehaviorKind, world: &WorldInput<'_>) -> f32 {
-    let signals = &world.context.active_signals;
-    let mut total: f32 = 0.0;
+fn intent_score(behavior: BehaviorKind, world: &WorldInput<'_>) -> f32 {
+    let intent = &world.context.current_intent;
 
+    // We still peek at signals for highly specific logic if needed, but primarily score on intent
+    let mut total: f32 = match (behavior, intent) {
+        (BehaviorKind::ExplainError, Intent::Debugging) => 1.5,
+        (BehaviorKind::ExplainError, Intent::Frustrated) => 1.0,
+        (BehaviorKind::Encourage, Intent::Frustrated) => 1.2,
+        (BehaviorKind::Encourage, Intent::NeedsEncouragement) => 1.5,
+        (BehaviorKind::Comfort, Intent::Frustrated) => 1.5,
+        (BehaviorKind::Observe, Intent::DeeplyFocused) => 0.5,
+        (BehaviorKind::Wait, Intent::DeeplyFocused) => 0.8,
+        (BehaviorKind::ConversationalReply, Intent::Chatting) => 2.5,
+        (BehaviorKind::SuggestCode, Intent::Debugging) => 1.0,
+        (BehaviorKind::SuggestCode, Intent::Active) => 0.8,
+        (BehaviorKind::Celebrate, Intent::CompletedTask) => 2.0,
+        (BehaviorKind::Investigate, Intent::Active) => 0.5,
+        (BehaviorKind::CheckIn, Intent::Idle) => 1.0,
+        (BehaviorKind::Rest, Intent::Idle) => 0.8,
+        (BehaviorKind::Pace, Intent::DeeplyFocused) => 1.5,
+        (BehaviorKind::Pace, Intent::Debugging) => 1.3,
+        (BehaviorKind::Wander, Intent::Idle) => 1.2,
+        _ => 0.0,
+    };
+
+    // Keep some signal modifiers for very specific reactions
+    let signals = &world.context.active_signals;
     for signal in signals {
         total += match (behavior, signal) {
-            // Build events
-            (BehaviorKind::Celebrate,   ContextSignal::BuildSucceeded) => {
-                if !world.memory.session.celebrated_this_build { 0.90 } else { 0.0 }
-            },
-            (BehaviorKind::Encourage,   ContextSignal::BuildInProgress)          => 0.35,
-            (BehaviorKind::Observe,     ContextSignal::BuildInProgress)          => 0.55,
-            (BehaviorKind::Think,       ContextSignal::BuildInProgress)          => 0.40,
-            (BehaviorKind::ExplainError, ContextSignal::BuildFailed { .. })      => 1.00, // Highly favored
-            (BehaviorKind::Warn,        ContextSignal::BuildFailed { .. })       => 0.50,
-            (BehaviorKind::Comfort,     ContextSignal::BuildFailed { count })
-                if count >= &2                                                    => 0.75,
-            (BehaviorKind::Comfort,     ContextSignal::BuildFailed { .. })       => 0.40,
-            (BehaviorKind::Comfort,     ContextSignal::UserFrustrated { .. })    => 0.60,
-            (BehaviorKind::Investigate, ContextSignal::BuildFailed { .. })       => 0.30,
-
-            // User presence
-            (BehaviorKind::CheckIn,     ContextSignal::UserIsAway { .. })        => 0.65,
-            (BehaviorKind::Rest,        ContextSignal::UserIsAway { .. })        => 0.30,
-            (BehaviorKind::Greet,       ContextSignal::UserActive)               => 0.55,
-            (BehaviorKind::Greet,       ContextSignal::NewActivity)              => 0.30,
-            (BehaviorKind::Wait,        ContextSignal::UserIsFocused { .. })     => 0.55,
-
-            // System state
-            (BehaviorKind::Think,       ContextSignal::ProcessStuck)             => 0.50,
-            (BehaviorKind::Warn,        ContextSignal::ProcessStuck)             => 0.30,
-            (BehaviorKind::Investigate, ContextSignal::NewActivity)              => 0.50,
-
-            // Time of day
-            (BehaviorKind::Rest,        ContextSignal::LateNight)                => 0.55,
-            (BehaviorKind::Rest,        ContextSignal::EarlyMorning)             => 0.40,
-
-            // New LLM Behaviors
-            (BehaviorKind::ConversationalReply, ContextSignal::UserChat { .. })  => 2.00,
-            (BehaviorKind::SuggestCode,       ContextSignal::WritingCode { snippet: Some(_), .. }) => 1.10,
-            (BehaviorKind::SuggestCode,       ContextSignal::Coding)                 => 0.45,
-            (BehaviorKind::SuggestCode,       ContextSignal::WritingCode { snippet: None, .. })    => 0.0,
-            (BehaviorKind::CommentOnActivity, ContextSignal::WritingCode { .. }) => 0.85,
-            (BehaviorKind::Think,             ContextSignal::WritingCode { .. }) => 0.50,
-            (BehaviorKind::CommentOnActivity, ContextSignal::Coding)             => 0.60,
-            (BehaviorKind::Observe,           ContextSignal::Coding)             => 0.45,
-            (BehaviorKind::CommentOnActivity, ContextSignal::UsingTerminal)      => 0.65,
-            (BehaviorKind::Investigate,       ContextSignal::UsingTerminal)      => 0.50,
-            (BehaviorKind::CommentOnActivity, ContextSignal::BrowsingWeb)        => 0.55,
-
+            (
+                BehaviorKind::SuggestCode,
+                ContextSignal::WritingCode {
+                    snippet: Some(_), ..
+                },
+            ) => 0.5,
+            (BehaviorKind::ConversationalReply, ContextSignal::UserChat { .. }) => 1.5,
             _ => 0.0,
         };
     }
 
-    total.min(1.50)
+    total.min(2.50)
 }
 
 // ── Emotion Score ────────────────────────────────────────────────────────────
@@ -93,16 +94,18 @@ fn context_score(behavior: BehaviorKind, world: &WorldInput<'_>) -> f32 {
 fn emotion_score(behavior: BehaviorKind, emo: &EmotionalState) -> f32 {
     let i = emo.intensity;
     match (behavior, emo.mood) {
-        (BehaviorKind::Dance,     Mood::Excited)           => 0.60 * i,
+        (BehaviorKind::Dance, Mood::Excited) => 0.60 * i,
         (BehaviorKind::Celebrate, Mood::Happy | Mood::Excited) => 0.50 * i,
-        (BehaviorKind::Rest,      Mood::Tired)             => 0.55 * i,
-        (BehaviorKind::Comfort,   Mood::Concerned)         => 0.45 * i,
-        (BehaviorKind::Think,     Mood::Curious)           => 0.45 * i,
-        (BehaviorKind::CheckIn,   Mood::Lonely)            => 0.55 * i,
-        (BehaviorKind::Wait,      Mood::Focused)           => 0.40 * i,
-        (BehaviorKind::Warn,      Mood::Concerned)         => 0.35 * i,
-        (BehaviorKind::Investigate, Mood::Curious)         => 0.40 * i,
-        (BehaviorKind::Observe,   Mood::Curious)           => 0.30 * i,
+        (BehaviorKind::Rest, Mood::Tired) => 0.55 * i,
+        (BehaviorKind::Comfort, Mood::Concerned) => 0.45 * i,
+        (BehaviorKind::Think, Mood::Curious) => 0.45 * i,
+        (BehaviorKind::CheckIn, Mood::Lonely) => 0.55 * i,
+        (BehaviorKind::Wait, Mood::Focused) => 0.40 * i,
+        (BehaviorKind::Warn, Mood::Concerned) => 0.35 * i,
+        (BehaviorKind::Investigate, Mood::Curious) => 0.40 * i,
+        (BehaviorKind::Observe, Mood::Curious) => 0.30 * i,
+        (BehaviorKind::Pace, Mood::Focused | Mood::Concerned) => 0.50 * i,
+        (BehaviorKind::Wander, Mood::Neutral | Mood::Lonely) => 0.40 * i,
         _ => 0.0,
     }
 }
@@ -111,24 +114,18 @@ fn emotion_score(behavior: BehaviorKind, emo: &EmotionalState) -> f32 {
 
 fn personality_score(behavior: BehaviorKind, p: &PersonalityProfile) -> f32 {
     match behavior {
-        BehaviorKind::Celebrate =>
-            p.playfulness * 0.30 + p.energy * 0.20,
-        BehaviorKind::Dance =>
-            p.playfulness * 0.10 + p.energy * 0.10, // Dance is now extremely rare
-        BehaviorKind::Think | BehaviorKind::Investigate =>
-            p.curiosity * 0.30,
-        BehaviorKind::Greet | BehaviorKind::CheckIn | BehaviorKind::Ask =>
-            p.talkativeness * 0.25 + p.empathy * 0.15,
-        BehaviorKind::Comfort =>
-            p.empathy * 0.35,
-        BehaviorKind::Encourage =>
-            p.empathy * 0.20 + p.talkativeness * 0.10,
-        BehaviorKind::Wait =>
-            p.patience * 0.20,
-        BehaviorKind::Rest =>
-            (1.0 - p.energy) * 0.20,
-        BehaviorKind::Observe =>
-            p.curiosity * 0.20,
+        BehaviorKind::Celebrate => p.playfulness * 0.30 + p.energy * 0.20,
+        BehaviorKind::Dance => p.playfulness * 0.10 + p.energy * 0.10, // Dance is now extremely rare
+        BehaviorKind::Think | BehaviorKind::Investigate | BehaviorKind::Pace => p.curiosity * 0.30,
+        BehaviorKind::Greet | BehaviorKind::CheckIn | BehaviorKind::Ask => {
+            p.talkativeness * 0.25 + p.empathy * 0.15
+        }
+        BehaviorKind::Comfort => p.empathy * 0.35,
+        BehaviorKind::Encourage => p.empathy * 0.20 + p.talkativeness * 0.10,
+        BehaviorKind::Wait => p.patience * 0.20,
+        BehaviorKind::Rest => (1.0 - p.energy) * 0.20,
+        BehaviorKind::Observe => p.curiosity * 0.20,
+        BehaviorKind::Wander => p.energy * 0.30 + p.curiosity * 0.15,
         _ => 0.0,
     }
 }
@@ -140,16 +137,21 @@ fn need_score(behavior: BehaviorKind, needs: &NeedsEngine) -> f32 {
     let mut score: f32 = 0.0;
 
     match behavior {
-        BehaviorKind::Rest =>
-            score += deficit(needs.rest.value) * 0.50 + deficit(needs.energy.value) * 0.30,
-        BehaviorKind::Dance | BehaviorKind::Celebrate =>
-            score += deficit(needs.activity.value) * 0.40,
-        BehaviorKind::Greet | BehaviorKind::CheckIn | BehaviorKind::Ask =>
-            score += deficit(needs.social.value) * 0.40 + deficit(needs.attention.value) * 0.30,
-        BehaviorKind::Think | BehaviorKind::Investigate | BehaviorKind::Observe =>
-            score += deficit(needs.curiosity.value) * 0.40,
-        BehaviorKind::Encourage | BehaviorKind::Comfort =>
-            score += deficit(needs.social.value) * 0.20,
+        BehaviorKind::Rest => {
+            score += deficit(needs.rest.value) * 0.50 + deficit(needs.energy.value) * 0.30
+        }
+        BehaviorKind::Dance | BehaviorKind::Celebrate => {
+            score += deficit(needs.activity.value) * 0.40
+        }
+        BehaviorKind::Greet | BehaviorKind::CheckIn | BehaviorKind::Ask => {
+            score += deficit(needs.social.value) * 0.40 + deficit(needs.attention.value) * 0.30
+        }
+        BehaviorKind::Think | BehaviorKind::Investigate | BehaviorKind::Observe => {
+            score += deficit(needs.curiosity.value) * 0.40
+        }
+        BehaviorKind::Encourage | BehaviorKind::Comfort => {
+            score += deficit(needs.social.value) * 0.20
+        }
         _ => {}
     }
 
@@ -173,7 +175,10 @@ fn memory_penalty(behavior: BehaviorKind, memory: &MemoryBank) -> f32 {
     }
 
     // Heavy penalty for LLM chatting so it doesn't spam while the context signal is active
-    if behavior == BehaviorKind::ConversationalReply || behavior == BehaviorKind::CommentOnActivity || behavior == BehaviorKind::SuggestCode {
+    if behavior == BehaviorKind::ConversationalReply
+        || behavior == BehaviorKind::CommentOnActivity
+        || behavior == BehaviorKind::SuggestCode
+    {
         let recent_chats = memory.short.count_recent(behavior.memory_tag()) as f32;
         penalty += recent_chats * 1.20; // Penalize repeats, allowing ~2 per 5 mins
     }

@@ -13,6 +13,6 @@ pub enum BrainTrigger {
     SlowTimer,
     /// User manually interacted with the companion (poke, click)
     UserPoked,
-    /// Received a user activity report from the frontend
+    /// Received a user
     UserActivityReport { idle_secs: u64 },
 }

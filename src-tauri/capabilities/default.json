@@ -3,5 +3,10 @@
   "identifier": "default",
   "description": "Default permissions for the desktop AI pet window.",
   "windows": ["main"],
-  "permissions": ["core:default"]
+  "permissions": [
+    "core:default",
+    "core:window:allow-set-position",
+    "core:window:allow-outer-position",
+    "move_window_relative"
+  ]
 }
