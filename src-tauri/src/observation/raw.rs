@@ -34,7 +34,14 @@ pub enum RawObservation {
     ClockTick             { hour: u8 },
 
     // ── Environment ─────────────────────────────────────────────────────────
-    ActiveWindowChanged   { title: String, app_name: String },
+    ActiveWindowChanged   { 
+        title: String, 
+        app_name: String,
+        window_x: i32,
+        window_y: i32,
+        window_width: i32,
+        window_height: i32,
+    },
     FileSaved             { path: String, snippet: Option<String> },
     
     // ── Direct Chat ─────────────────────────────────────────────────────────

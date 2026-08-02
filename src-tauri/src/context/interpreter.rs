@@ -6,6 +6,7 @@ use std::time::Instant;
 /// NEVER makes decisions. Only interprets facts.
 pub struct ContextInterpreter {
     build_fail_streak:   u32,
+    current_build_id:    u64,
     last_process_output: Option<Instant>,
 }
 
@@ -13,6 +14,7 @@ impl ContextInterpreter {
     pub fn new() -> Self {
         Self {
             build_fail_streak:   0,
+            current_build_id:    0,
             last_process_output: None,
         }
     }
@@ -23,7 +25,8 @@ impl ContextInterpreter {
 
         match obs {
             RawObservation::ProcessStarted { .. } => {
-                out.push((ContextSignal::BuildInProgress, 0.90));
+                self.current_build_id += 1;
+                out.push((ContextSignal::BuildInProgress { id: self.current_build_id }, 0.90));
             }
 
             RawObservation::ProcessOutput { line, .. } => {
@@ -33,7 +36,7 @@ impl ContextInterpreter {
                 // Error detection
                 if contains_any(&lower, &["error", "failed", "exception", "panic", "undefined", "cannot find"]) {
                     self.build_fail_streak += 1;
-                    out.push((ContextSignal::BuildFailed { count: self.build_fail_streak }, 0.80));
+                    out.push((ContextSignal::BuildFailed { id: self.current_build_id, count: self.build_fail_streak }, 0.80));
                     if self.build_fail_streak >= 3 {
                         out.push((ContextSignal::UserFrustrated { confidence: 0.65 }, 0.65));
                     }
@@ -42,23 +45,23 @@ impl ContextInterpreter {
                 // Success detection
                 if contains_any(&lower, &["finished", "completed", "done", "success", "passed", "compiled"]) {
                     self.build_fail_streak = 0;
-                    out.push((ContextSignal::BuildSucceeded, 0.85));
+                    out.push((ContextSignal::BuildSucceeded { id: self.current_build_id }, 0.85));
                 }
 
                 // Compilation running
                 if contains_any(&lower, &["compiling", "building", "running", "checking"]) {
-                    out.push((ContextSignal::BuildInProgress, 0.70));
+                    out.push((ContextSignal::BuildInProgress { id: self.current_build_id }, 0.70));
                 }
             }
 
             RawObservation::ProcessExited { code: Some(0) } => {
                 self.build_fail_streak = 0;
-                out.push((ContextSignal::BuildSucceeded, 0.95));
+                out.push((ContextSignal::BuildSucceeded { id: self.current_build_id }, 0.95));
             }
 
             RawObservation::ProcessExited { .. } => {
                 self.build_fail_streak += 1;
-                out.push((ContextSignal::BuildFailed { count: self.build_fail_streak }, 0.90));
+                out.push((ContextSignal::BuildFailed { id: self.current_build_id, count: self.build_fail_streak }, 0.95));
             }
 
             RawObservation::ProcessSilent { silent_secs } => {
@@ -100,15 +103,31 @@ impl ContextInterpreter {
                 }
             }
 
-            RawObservation::ActiveWindowChanged { title, app_name } => {
+            RawObservation::ActiveWindowChanged { title, app_name, .. } => {
                 let lower = title.to_lowercase();
                 let app_lower = app_name.to_lowercase();
-                if lower.contains("visual studio") || lower.contains("vscode") || lower.contains("intellij") || lower.contains("rustrover") || lower.contains("cursor") || lower.contains("ide") {
+                
+                // 1. Check strict app name matches first
+                if app_lower.contains("msedge") || app_lower.contains("chrome") || app_lower.contains("firefox") || app_lower.contains("safari") || app_lower.contains("brave") {
+                    out.push((ContextSignal::BrowsingWeb, 0.95));
+                    println!("[CONTEXT-DEBUG] app={} → BrowsingWeb", app_name);
+                } else if app_lower.contains("code") || app_lower.contains("idea") || app_lower.contains("ide") || app_lower.contains("rustrover") || app_lower.contains("cursor") {
                     out.push((ContextSignal::Coding, 0.95));
-                } else if lower.contains("powershell") || lower.contains("bash") || lower.contains("terminal") || lower.contains("cmd") || lower.contains("command prompt") {
+                    println!("[CONTEXT-DEBUG] app={} → Coding", app_name);
+                } else if app_lower.contains("powershell") || app_lower.contains("bash") || app_lower.contains("terminal") || app_lower.contains("cmd") || app_lower.contains("windows terminal") {
                     out.push((ContextSignal::UsingTerminal, 0.95));
+                    println!("[CONTEXT-DEBUG] app={} → UsingTerminal", app_name);
+                } 
+                // 2. Fallback to title parsing
+                else if lower.contains("visual studio") || lower.contains("vscode") || lower.contains("intellij") || lower.contains("rustrover") || lower.contains("cursor") || lower.contains("ide") {
+                    out.push((ContextSignal::Coding, 0.85));
+                    println!("[CONTEXT-DEBUG] title={} → Coding", title);
+                } else if lower.contains("powershell") || lower.contains("bash") || lower.contains("terminal") || lower.contains("cmd") || lower.contains("command prompt") {
+                    out.push((ContextSignal::UsingTerminal, 0.85));
+                    println!("[CONTEXT-DEBUG] title={} → UsingTerminal", title);
                 } else if lower.contains("chrome") || lower.contains("firefox") || lower.contains("edge") || lower.contains("safari") || lower.contains("brave") {
                     out.push((ContextSignal::BrowsingWeb, 0.85));
+                    println!("[CONTEXT-DEBUG] title={} → BrowsingWeb", title);
                 }
             }
 

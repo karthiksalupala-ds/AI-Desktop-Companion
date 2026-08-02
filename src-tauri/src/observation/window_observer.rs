@@ -1,8 +1,8 @@
 use std::sync::mpsc::Sender;
 use std::thread;
 use std::time::Duration;
-use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowTextW, GetWindowThreadProcessId};
-use windows::Win32::Foundation::{HWND, HANDLE, CloseHandle};
+use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowTextW, GetWindowThreadProcessId, GetWindowRect};
+use windows::Win32::Foundation::{HWND, HANDLE, CloseHandle, RECT};
 use windows::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW, PROCESS_NAME_WIN32};
 
 use super::raw::RawObservation;
@@ -67,12 +67,19 @@ impl WindowObserver {
                 }
             }
 
+            let mut rect = RECT { left: 0, top: 0, right: 0, bottom: 0 };
+            let _ = GetWindowRect(hwnd, &mut rect);
+
             if !title.is_empty() && (title != self.last_title || app_name != self.last_app) && title != "Desktop AI Pet" {
                 self.last_title = title.clone();
                 self.last_app = app_name.clone();
                 let _ = tx.send(RawObservation::ActiveWindowChanged {
                     title,
                     app_name,
+                    window_x: rect.left,
+                    window_y: rect.top,
+                    window_width: rect.right - rect.left,
+                    window_height: rect.bottom - rect.top,
                 });
             }
         }

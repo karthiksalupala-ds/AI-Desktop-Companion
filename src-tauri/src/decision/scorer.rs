@@ -61,7 +61,14 @@ fn intent_score(behavior: BehaviorKind, world: &WorldInput<'_>) -> f32 {
         (BehaviorKind::ConversationalReply, Intent::Chatting) => 2.5,
         (BehaviorKind::SuggestCode, Intent::Debugging) => 1.0,
         (BehaviorKind::SuggestCode, Intent::Active) => 0.8,
-        (BehaviorKind::Celebrate, Intent::CompletedTask) => 2.0,
+        (BehaviorKind::Celebrate, Intent::CompletedTask) => {
+            if let Some(last) = world.memory.session.last_celebrated_build_id {
+                if world.context.current_build_id <= last {
+                    return 0.0;
+                }
+            }
+            2.0
+        },
         (BehaviorKind::Investigate, Intent::Active) => 0.5,
         (BehaviorKind::CheckIn, Intent::Idle) => 1.0,
         (BehaviorKind::Rest, Intent::Idle) => 0.8,

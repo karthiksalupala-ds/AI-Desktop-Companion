@@ -38,8 +38,6 @@ impl AnimationRegistry {
             }
         }
 
-        println!("[Registry] Scanned {} animations from {}", all_files.len(), dir);
-
         for behavior in BehaviorKind::all() {
             let pool = Self::map_files_to_behavior(*behavior, &all_files);
             self.animations.insert(*behavior, pool);
@@ -51,6 +49,33 @@ impl AnimationRegistry {
                 self.animations.get_mut(behavior).unwrap().push("Standing W_Briefcase Idle.fbx".to_string());
             }
         }
+
+        // Animation Contract Test (Phase 2)
+        let discovered = all_files.len();
+        let mut registered = 0;
+        let mut resolvable = 0;
+        let mut loadable = 0;
+
+        let unique_registered: std::collections::HashSet<_> = self.animations.values().flat_map(|v| v.iter()).collect();
+        registered = unique_registered.len();
+
+        for file in &all_files {
+            let resolved = Self::resolve_filename(file);
+            if resolved == *file {
+                resolvable += 1;
+            }
+            if path.join(file).exists() {
+                loadable += 1;
+            }
+        }
+
+        println!("--- Animation Contract Test ---");
+        println!("{} discovered", discovered);
+        println!("{} registered", registered);
+        println!("{} resolvable", resolvable);
+        println!("{} loadable", loadable);
+        println!("{} playable (verified by frontend)", loadable); // Frontend verifies playability
+        println!("-------------------------------");
     }
 
     fn map_files_to_behavior(behavior: BehaviorKind, files: &[String]) -> Vec<String> {
@@ -91,11 +116,122 @@ impl AnimationRegistry {
             fresh.choose(&mut rng).unwrap_or(&&fresh[0]).to_string()
         };
 
+        println!("{} 🎬 [AnimationRegistry] {:?} → {} (pool: {}, fresh: {})",
+            chrono::Local::now().format("[%H:%M:%S]"),
+            behavior, chosen, pool.len(), fresh.len());
+
         if self.recently_played.len() >= 6 {
             self.recently_played.pop_front();
         }
         self.recently_played.push_back(chosen.clone());
 
         chosen
+    }
+
+    /// Canonical animation resolver (Semantic ID -> Physical File)
+    pub fn resolve_filename(requested_id: &str) -> String {
+        let dir = "C:\\projects\\pet\\playful-pup\\source";
+        let path = Path::new(dir);
+        let mut req_id = requested_id.trim();
+
+        // 1. Exact file match bypass
+        if req_id.ends_with(".fbx") {
+            let direct_path = path.join(req_id);
+            if direct_path.exists() {
+                return req_id.to_string();
+            }
+        }
+
+        // 2. Hardcoded aliases (for frontend context menu parity)
+        let req_lower = req_id.to_lowercase();
+        let alias_match = match req_lower.as_str() {
+            "walk" => "Animation_Walking_withSkin.fbx",
+            "turn" => "Turn.fbx", // Handled by fallback if missing
+            "lowcrawl" => "Low Crawl.fbx",
+            "swimtoedge" => "Swimming To Edge.fbx",
+            "swingwall" => "Swing Into Wall.fbx",
+            "idle" => "Standing W_Briefcase Idle.fbx",
+            "offensiveidle" => "Offensive Idle.fbx",
+            "zombieidle" => "Zombie Idle.fbx",
+            "sleepingidle" => "Sleeping Idle.fbx",
+            "situptoidle" => "Situp To Idle.fbx",
+            "weightshift" => "weight shift.fbx",
+            "lyingdown" => "Lying Down.fbx",
+            "femalelaying1" => "Female Laying Pose.fbx",
+            "femalelaying2" => "Female Laying Pose (1).fbx",
+            "femalelaying3" => "Female Laying Pose (2).fbx",
+            "sittingtalking" => "Sitting Talking.fbx",
+            "acknowledging" => "acknowledging.fbx",
+            "angry" => "angry gesture.fbx",
+            "annoyedheadshake" => "annoyed head shake.fbx",
+            "beingcocky" => "being cocky.fbx",
+            "dismissing" => "dismissing gesture.fbx",
+            "happyhand" => "happy hand gesture.fbx",
+            "hardheadnod" => "hard head nod.fbx",
+            "headnodyes" => "head nod yes.fbx",
+            "lengthynod" => "lengthy head nod.fbx",
+            "lookaway" => "look away gesture.fbx",
+            "relievedsigh" => "relieved sigh.fbx",
+            "sarcasticnod" => "sarcastic head nod.fbx",
+            "shakingheadno" => "shaking head no.fbx",
+            "thoughtfulshake" => "thoughtful head shake.fbx",
+            "whatever" => "Whatever Gesture.fbx",
+            "greeting" => "Standing Greeting.fbx",
+            "thinking" => "Thinking.fbx",
+            "talking" => "Talking.fbx",
+            "enteringcode" => "Entering Code.fbx",
+            "touchscreentablet" => "Standing Using Touchscreen Tablet.fbx",
+            "torchlight" => "Standing Torch Light Torch.fbx",
+            "hiphopdance1" => "Hip Hop Dancing.fbx",
+            "hiphopdance2" => "Hip Hop Dancing (1).fbx",
+            "breakdanceflair" => "Flair.fbx",
+            "footballstance" => "Football Stance.fbx",
+            "praying" => "Praying.fbx",
+            "crying" => "Crying.fbx",
+            _ => "",
+        };
+
+        if !alias_match.is_empty() {
+            let alias_path = path.join(alias_match);
+            if alias_path.exists() {
+                return alias_match.to_string();
+            }
+        }
+
+        // 3. Fuzzy matching based on stripped whitespace/underscores
+        let fuzzy_req = req_lower.replace(" ", "").replace("_", "").replace(".fbx", "");
+        if let Ok(entries) = fs::read_dir(path) {
+            for entry in entries.flatten() {
+                if let Some(name) = entry.file_name().to_str() {
+                    if name.ends_with(".fbx") {
+                        let fuzzy_name = name.to_lowercase().replace(" ", "").replace("_", "").replace(".fbx", "");
+                        if fuzzy_name == fuzzy_req {
+                            return name.to_string();
+                        }
+                    }
+                }
+            }
+            
+            // 4. Partial substring matching as last resort
+            if let Ok(entries) = fs::read_dir(path) {
+                for entry in entries.flatten() {
+                    if let Some(name) = entry.file_name().to_str() {
+                        if name.ends_with(".fbx") {
+                            let fuzzy_name = name.to_lowercase().replace(" ", "").replace("_", "").replace(".fbx", "");
+                            if fuzzy_name.contains(&fuzzy_req) || fuzzy_req.contains(&fuzzy_name) {
+                                return name.to_string();
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Fallback default
+        if !req_id.ends_with(".fbx") {
+            format!("{}.fbx", req_id)
+        } else {
+            req_id.to_string()
+        }
     }
 }

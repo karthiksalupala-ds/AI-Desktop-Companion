@@ -11,6 +11,10 @@ use std::time::{Duration, Instant};
 pub struct WorldState {
     pub active_app: String,
     pub active_window_title: String,
+    pub active_window_x: i32,
+    pub active_window_y: i32,
+    pub active_window_width: i32,
+    pub active_window_height: i32,
     pub idle_secs: u64,
     pub cpu_percent: f32,
     pub used_memory_mb: u64,
@@ -35,6 +39,7 @@ pub struct WorldState {
     pub last_build_exit_code: Option<i32>,
     pub last_build_duration_ms: Option<u64>,
     pub last_diagnostic: Option<String>,
+    pub current_build_id: u64,
 
     // Derived Intent
     pub current_intent: Intent,
@@ -45,6 +50,10 @@ impl WorldState {
         Self {
             active_app: String::new(),
             active_window_title: String::new(),
+            active_window_x: 0,
+            active_window_y: 0,
+            active_window_width: 0,
+            active_window_height: 0,
             idle_secs: 0,
             cpu_percent: 0.0,
             used_memory_mb: 0,
@@ -63,6 +72,7 @@ impl WorldState {
             last_build_exit_code: None,
             last_build_duration_ms: None,
             last_diagnostic: None,
+            current_build_id: 0,
             current_intent: Intent::None,
         }
     }
@@ -140,7 +150,15 @@ impl ContextAggregator {
         self.world_state.active_signals = self.snapshot.active_signals();
 
         match obs {
-            RawObservation::ActiveWindowChanged { title, app_name } => {
+            RawObservation::ActiveWindowChanged { title, app_name, window_x, window_y, window_width, window_height } => {
+                // Update position tracking every time, even if title hasn't changed.
+                // We'll only trigger a 'significant' check based on title/app change for now, 
+                // but the position itself is kept fresh.
+                self.world_state.active_window_x = *window_x;
+                self.world_state.active_window_y = *window_y;
+                self.world_state.active_window_width = *window_width;
+                self.world_state.active_window_height = *window_height;
+
                 if self.world_state.active_app != *app_name
                     || self.world_state.active_window_title != *title
                 {
@@ -226,11 +244,11 @@ impl ContextAggregator {
                                 let evt = session["last_event"].as_str();
 
                                 if status == "success" && evt == Some("Build Succeeded") {
-                                    significant.push(ContextSignal::BuildSucceeded);
+                                    significant.push(ContextSignal::BuildSucceeded { id: 0 });
                                 } else if status == "failed" {
-                                    significant.push(ContextSignal::BuildFailed { count: 1 });
+                                    significant.push(ContextSignal::BuildFailed { id: 0, count: 1 });
                                 } else if status == "running" && evt == Some("Build Started") {
-                                    significant.push(ContextSignal::BuildInProgress);
+                                    significant.push(ContextSignal::BuildInProgress { id: 0 });
                                 }
 
                                 if let Some(errs) = session["errors"].as_u64() {
@@ -282,12 +300,24 @@ impl ContextAggregator {
         let h = &self.history;
 
         let build_fails = h.count_recent(|s| matches!(s, ContextSignal::BuildFailed { .. }));
-        let build_success = h.count_recent(|s| matches!(s, ContextSignal::BuildSucceeded));
         let saves = h.count_recent(|s| matches!(s, ContextSignal::WritingCode { .. }));
         let chat = h.count_recent(|s| matches!(s, ContextSignal::UserChat { .. }));
         let stuck = h.count_recent(|s| matches!(s, ContextSignal::ProcessStuck));
+        
+        let last_signal = h.signals.back().map(|(_, s)| s);
+        
+        if let Some(signal) = last_signal {
+            match signal {
+                ContextSignal::BuildSucceeded { id } => self.world_state.current_build_id = *id,
+                ContextSignal::BuildInProgress { id } => self.world_state.current_build_id = *id,
+                ContextSignal::BuildFailed { id, .. } => self.world_state.current_build_id = *id,
+                _ => {}
+            }
+        }
 
-        if build_success > 0 {
+        let just_built = matches!(last_signal, Some(ContextSignal::BuildSucceeded { .. }));
+
+        if just_built {
             self.world_state.current_intent = Intent::CompletedTask;
         } else if build_fails >= 2 {
             self.world_state.current_intent = Intent::Debugging;
@@ -315,7 +345,7 @@ mod tests {
     #[test]
     fn test_observation_history_pruning() {
         let mut hist = ObservationHistory::new(1);
-        hist.add(ContextSignal::BuildSucceeded);
+        hist.add(ContextSignal::BuildSucceeded { id: 0 });
         assert_eq!(hist.count_recent(|_| true), 1);
         std::thread::sleep(Duration::from_millis(1100));
         hist.prune();

@@ -66,19 +66,19 @@ impl EmotionEngine {
 /// Derive target mood, intensity boost, and valence from a context signal
 fn derive_mood(signal: &ContextSignal) -> (Mood, f32, f32) {
     match signal {
-        ContextSignal::BuildSucceeded =>
+        ContextSignal::BuildSucceeded { .. } =>
             (Mood::Excited,   0.70, 0.85),
 
-        ContextSignal::BuildFailed { count } => {
+        ContextSignal::BuildFailed { count, .. } => {
             if *count >= 3 {
                 (Mood::Concerned, 0.70, -0.65)
             } else {
-                (Mood::Concerned, 0.50, -0.40)
+                (Mood::Curious,   0.40, -0.25)
             }
         }
 
-        ContextSignal::UserFrustrated { .. } =>
-            (Mood::Concerned, 0.60, -0.55),
+        ContextSignal::UserFrustrated { confidence } =>
+            (Mood::Concerned, 0.60 * confidence, -0.70),
 
         ContextSignal::UserIsFocused { .. } =>
             (Mood::Focused,   0.50, 0.30),

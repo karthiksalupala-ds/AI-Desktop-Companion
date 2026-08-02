@@ -6,9 +6,9 @@ use serde::{Deserialize, Serialize};
 pub enum ContextSignal {
     UserIsFocused       { confidence: f32 },
     UserIsAway          { duration_secs: u64 },
-    BuildInProgress,
-    BuildSucceeded,
-    BuildFailed         { count: u32 },
+    BuildInProgress     { id: u64 },
+    BuildSucceeded      { id: u64 },
+    BuildFailed         { id: u64, count: u32 },
     UserFrustrated      { confidence: f32 },
     SystemUnderLoad     { cpu_percent: f32 },
     LateNight,

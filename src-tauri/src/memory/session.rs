@@ -17,6 +17,7 @@ pub struct SessionMemory {
     pub last_build_succeeded:  bool,
     pub greeted_today:         bool,
     pub celebrated_this_build: bool,
+    pub last_celebrated_build_id: Option<u64>,
     pub comforted_after_fail:  bool,
     pub consecutive_fails:     u32,
     pub recent_phrases:        VecDeque<String>,
@@ -32,6 +33,7 @@ impl SessionMemory {
             last_build_succeeded:  false,
             greeted_today:         false,
             celebrated_this_build: false,
+            last_celebrated_build_id: None,
             comforted_after_fail:  false,
             consecutive_fails:     0,
             recent_phrases:        VecDeque::with_capacity(MAX_PHRASE_DEDUP),
@@ -80,6 +82,9 @@ impl SessionMemory {
     }
 
     pub fn mark_greeted(&mut self) { self.greeted_today = true; }
-    pub fn mark_celebrated(&mut self) { self.celebrated_this_build = true; }
+    pub fn mark_celebrated(&mut self, build_id: u64) { 
+        self.celebrated_this_build = true; 
+        self.last_celebrated_build_id = Some(build_id);
+    }
     pub fn mark_comforted(&mut self) { self.comforted_after_fail = true; }
 }

@@ -7,14 +7,14 @@ type Job = (StructuredPrompt, Box<dyn FnOnce(Result<LlmDecision, String>) + Send
 
 pub struct AiOrchestrator {
     runtime: Runtime,
-    tx: mpsc::UnboundedSender<Job>,
+    tx: mpsc::Sender<Job>,
 }
 
 impl AiOrchestrator {
     pub fn new(provider: Arc<dyn LlmProvider>) -> Option<Self> {
         let runtime = Runtime::new().ok()?;
         
-        let (tx, mut rx) = mpsc::unbounded_channel::<Job>();
+        let (tx, mut rx) = mpsc::channel::<Job>(1);
         
         // Background loop that executes jobs sequentially
         runtime.spawn(async move {
@@ -31,13 +31,12 @@ impl AiOrchestrator {
     }
 
     /// Spawns a background request to the LLM by pushing it to a queue.
-    /// Returns true always since it never drops requests.
+    /// Returns true if accepted, false if the orchestrator is already busy.
     pub fn request_llm<F>(&self, prompt: StructuredPrompt, on_complete: F) -> bool 
     where 
         F: FnOnce(Result<LlmDecision, String>) + Send + 'static,
     {
-        let _ = self.tx.send((prompt, Box::new(on_complete)));
-        true
+        self.tx.try_send((prompt, Box::new(on_complete))).is_ok()
     }
 }
 
