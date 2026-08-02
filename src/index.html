@@ -43,31 +43,22 @@
       width: 100%;
       height: 100%;
       background: transparent;
+      pointer-events: none;
+    }
+
+    #drag-region {
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      transform: translate(-50%, -50%);
+      width: 120px;
+      height: 180px;
       cursor: grab;
+      z-index: 40;
     }
 
-    canvas:active {
+    #drag-region:active {
       cursor: grabbing;
-    }
-
-    /* ─── Status Indicator Dot ─── */
-    #status-dot {
-      position: fixed;
-      right: 12px;
-      bottom: 12px;
-      width: 12px;
-      height: 12px;
-      border: 2px solid rgba(255, 255, 255, 0.9);
-      border-radius: 50%;
-      background: #6366f1;
-      z-index: 50;
-      box-shadow: 0 0 10px rgba(99, 102, 241, 0.6);
-      transition: all 400ms ease;
-      cursor: pointer;
-    }
-
-    #status-dot:hover {
-      transform: scale(1.2);
     }
 
     /* ─── Debug Log Overlay (F1) ─── */
@@ -668,9 +659,9 @@
   </style>
 </head>
 
-<body data-tauri-drag-region>
-  <!-- Status Dot -->
-  <div id="status-dot" title="Companion Status" data-tauri-drag-region></div>
+<body>
+  <!-- Pet Body Drag Region -->
+  <div id="drag-region" data-tauri-drag-region></div>
 
   <!-- ═══ THOUGHT BUBBLE ═══ -->
   <div id="thought-bubble"></div>
@@ -807,7 +798,7 @@
     import { FBXLoader } from './vendor/three/FBXLoader.js';
 
     const debugEl = document.getElementById('debug');
-    const statusDotEl = document.getElementById('status-dot');
+    // Removed status dot
     const debugLines = [];
 
     function log(msg) {
@@ -1711,7 +1702,7 @@
     }, 30000);
 
     /* ─── Poke Pet on Click ─────────────────────────────────────────────── */
-    document.getElementById('status-dot')?.addEventListener('click', () => {
+    document.getElementById('drag-region')?.addEventListener('click', () => {
       onUserActivity();
       if (window.__TAURI__?.core?.invoke) {
         window.__TAURI__.core.invoke('poke_pet').catch(() => { });

@@ -52,21 +52,15 @@ fn calculate_target_x(app: &AppHandle, win_x: i32, win_w: i32) -> i32 {
             let space_left = win_x;
             let space_right = screen_w - (win_x + win_w);
             
-            let mut desired_side = "";
-            let mut raw_target_x = 0;
-
-            if win_w > screen_w - 150 {
-                desired_side = "RIGHT (Maximized)";
-                raw_target_x = screen_w - pet_w - margin;
+            let (desired_side, raw_target_x) = if win_w > screen_w - 150 {
+                ("RIGHT (Maximized)", screen_w - pet_w - margin)
             } else if space_right >= space_left && space_right >= pet_w {
-                desired_side = "RIGHT";
                 // pet is to the right of the active window. Stop at Edge's right + margin
-                raw_target_x = win_x + win_w + margin;
+                ("RIGHT", win_x + win_w + margin)
             } else {
-                desired_side = "LEFT";
                 // pet is to the left of the active window. Stop at Edge's left - petWidth - margin
-                raw_target_x = win_x - pet_w - margin;
-            }
+                ("LEFT", win_x - pet_w - margin)
+            };
 
             println!("[NAV-DEBUG] Desired side: {}", desired_side);
             println!("[NAV-DEBUG] Raw target X: {}", raw_target_x);
@@ -204,10 +198,11 @@ impl BrainCoordinator {
                 }
 
                 Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
-                    // Internal Brain state update only. Never dispatches behavior.
                     self.emotion.drift();
                     self.last_slow_tick = Instant::now();
                     self.slow_tick_dur = Duration::from_secs(20);
+                    // Evaluate ambient/autonomous behaviors
+                    self.execute_brain_tick("slow_tick");
                 }
 
                 Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
@@ -510,48 +505,6 @@ impl BrainCoordinator {
                                 mood: decision.emotion,
                             };
 
-                            // Autonomous Navigation: navigate to window if contextual
-                            let is_contextual = matches!(
-                                behavior,
-                                BehaviorKind::ExplainError
-                                    | BehaviorKind::CommentOnActivity
-                                    | BehaviorKind::SuggestCode
-                            );
-
-                            println!("[NAV-DEBUG] Selected behavior: {:?}", behavior);
-                            println!("[NAV-DEBUG] Active window requires navigation: {}", is_contextual);
-                            
-                            if !is_contextual {
-                                println!("[NAV-DEBUG] Navigation reason: Behavior {:?} is not contextual", behavior);
-                            } else if win_w <= 0 {
-                                println!("[NAV-DEBUG] Navigation reason: Window width is invalid ({})", win_w);
-                            } else {
-                                println!("[NAV-DEBUG] Navigation reason: Contextual behavior and valid window");
-                            }
-
-                            if is_contextual && win_w > 0 {
-                                let target_x = calculate_target_x(&app, win_x, win_w);
-                                
-                                println!("{} 🚶 [Navigation] Target window: {}, Target X: {}", ts, win_w, target_x);
-                                
-                                #[derive(serde::Serialize, Clone)]
-                                #[serde(rename_all = "camelCase")]
-                                struct NavigatePayload {
-                                    target_x: i32,
-                                    target_y: i32,
-                                    behavior: String,
-                                }
-                                
-                                let _ = app.emit("navigate-to-window", NavigatePayload {
-                                    target_x,
-                                    target_y: win_y,
-                                    behavior: behavior_label.clone(),
-                                });
-                                println!("[NAV-DEBUG] Navigation event emitted: true");
-                            } else {
-                                println!("[NAV-DEBUG] Navigation event emitted: false");
-                            }
-
                             let _ = app.emit("brain-action", &action);
 
                             if decision.should_speak {
@@ -584,47 +537,6 @@ impl BrainCoordinator {
                                 behavior: behavior_label.clone(),
                                 mood: current_mood,
                             };
-
-                            let is_contextual = matches!(
-                                behavior,
-                                BehaviorKind::ExplainError
-                                    | BehaviorKind::CommentOnActivity
-                                    | BehaviorKind::SuggestCode
-                            );
-
-                            println!("[NAV-DEBUG] Selected behavior: {:?}", behavior);
-                            println!("[NAV-DEBUG] Active window requires navigation: {}", is_contextual);
-                            
-                            if !is_contextual {
-                                println!("[NAV-DEBUG] Navigation reason: Behavior {:?} is not contextual", behavior);
-                            } else if win_w <= 0 {
-                                println!("[NAV-DEBUG] Navigation reason: Window width is invalid ({})", win_w);
-                            } else {
-                                println!("[NAV-DEBUG] Navigation reason: Contextual behavior and valid window");
-                            }
-
-                            if is_contextual && win_w > 0 {
-                                let target_x = calculate_target_x(&app, win_x, win_w);
-                                
-                                println!("{} 🚶 [Navigation] Target window (error fallback): {}, Target X: {}", ts, win_w, target_x);
-                                
-                                #[derive(serde::Serialize, Clone)]
-                                #[serde(rename_all = "camelCase")]
-                                struct NavigatePayload {
-                                    target_x: i32,
-                                    target_y: i32,
-                                    behavior: String,
-                                }
-                                
-                                let _ = app.emit("navigate-to-window", NavigatePayload {
-                                    target_x,
-                                    target_y: win_y,
-                                    behavior: behavior_label.clone(),
-                                });
-                                println!("[NAV-DEBUG] Navigation event emitted: true");
-                            } else {
-                                println!("[NAV-DEBUG] Navigation event emitted: false");
-                            }
 
                             let _ = app.emit("brain-action", &action);
                         }
@@ -720,10 +632,7 @@ impl BrainCoordinator {
             match tag {
                 "greeted" => self.memory.session.mark_greeted(),
                 "celebrated_build" => {
-                    let id = {
-                        let agg = self.aggregator.lock().unwrap();
-                        agg.world_state.current_build_id
-                    };
+                    let id = self.world_state.current_build_id;
                     self.memory.session.mark_celebrated(id);
                 },
                 "comforted" => self.memory.session.mark_comforted(),

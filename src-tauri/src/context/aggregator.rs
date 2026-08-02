@@ -168,17 +168,25 @@ impl ContextAggregator {
                     let lower = app_name.to_lowercase();
                     let title_lower = title.to_lowercase();
 
-                    self.world_state.is_coding = lower.contains("code")
-                        || lower.contains("devenv")
-                        || lower.contains("rustrover")
-                        || lower.contains("idea")
-                        || title_lower.contains("visual studio");
-                    self.world_state.is_terminal = lower.contains("terminal")
-                        || lower.contains("powershell")
-                        || lower.contains("cmd");
-                    self.world_state.is_browsing = lower.contains("chrome")
-                        || lower.contains("edge")
-                        || lower.contains("firefox");
+                    // Phase 10: Use executable identity before title heuristics to prevent Edge from being marked as Coding.
+                    if lower.contains("msedge") || lower.contains("chrome") || lower.contains("firefox") || lower.contains("brave") || lower.contains("safari") {
+                        self.world_state.is_browsing = true;
+                        self.world_state.is_coding = false;
+                        self.world_state.is_terminal = false;
+                    } else if lower.contains("code") || lower.contains("devenv") || lower.contains("rustrover") || lower.contains("idea") || lower.contains("cursor") || lower.contains("clion") {
+                        self.world_state.is_coding = true;
+                        self.world_state.is_browsing = false;
+                        self.world_state.is_terminal = false;
+                    } else if lower.contains("terminal") || lower.contains("powershell") || lower.contains("cmd") || lower.contains("wezterm") || lower.contains("alacritty") {
+                        self.world_state.is_terminal = true;
+                        self.world_state.is_browsing = false;
+                        self.world_state.is_coding = false;
+                    } else {
+                        // Fallback to title heuristics for unknown executables
+                        self.world_state.is_coding = title_lower.contains("visual studio");
+                        self.world_state.is_browsing = false;
+                        self.world_state.is_terminal = false;
+                    }
                 }
             }
             RawObservation::UserIdleSeconds { secs } => {

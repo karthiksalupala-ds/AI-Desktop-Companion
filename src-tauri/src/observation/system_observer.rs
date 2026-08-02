@@ -27,8 +27,8 @@ impl SystemObserver {
                 sys.refresh_networks();
 
                 let cpu_pct = sys.global_cpu_info().cpu_usage();
-                let used_mb = sys.used_memory() / 1024; // KB → MB
-                let total_mb = sys.total_memory() / 1024;
+                let used_mb = sys.used_memory() / 1_048_576; // bytes → MB
+                let total_mb = sys.total_memory() / 1_048_576;
 
                 let mut bytes_in = 0;
                 let mut bytes_out = 0;

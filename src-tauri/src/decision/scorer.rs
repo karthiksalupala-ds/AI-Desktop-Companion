@@ -39,7 +39,7 @@ pub fn calculate_reaction_threshold(world: &WorldInput<'_>) -> f32 {
         Intent::Learning => 1.0,
         Intent::CompletedTask => 0.4,
         Intent::NeedsEncouragement => 0.6,
-        Intent::Active => 1.0,
+        Intent::Active => 0.8,
         Intent::None => 1.5,
     }
 }
@@ -75,6 +75,8 @@ fn intent_score(behavior: BehaviorKind, world: &WorldInput<'_>) -> f32 {
         (BehaviorKind::Pace, Intent::DeeplyFocused) => 1.5,
         (BehaviorKind::Pace, Intent::Debugging) => 1.3,
         (BehaviorKind::Wander, Intent::Idle) => 1.2,
+        (BehaviorKind::CommentOnActivity, Intent::Active) => 1.0,
+        (BehaviorKind::CommentOnActivity, Intent::DeeplyFocused) => 0.6,
         _ => 0.0,
     };
 
@@ -185,9 +187,12 @@ fn memory_penalty(behavior: BehaviorKind, memory: &MemoryBank) -> f32 {
     if behavior == BehaviorKind::ConversationalReply
         || behavior == BehaviorKind::CommentOnActivity
         || behavior == BehaviorKind::SuggestCode
+        || behavior == BehaviorKind::ExplainError
     {
         let recent_chats = memory.short.count_recent(behavior.memory_tag()) as f32;
-        penalty += recent_chats * 1.20; // Penalize repeats, allowing ~2 per 5 mins
+        if recent_chats >= 1.0 {
+            penalty += 1.5; // Prevent immediate spam, but let it speak again after memory decays
+        }
     }
 
     // Short-term recency penalty for all other behaviors

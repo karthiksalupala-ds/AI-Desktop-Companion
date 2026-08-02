@@ -52,12 +52,11 @@ impl AnimationRegistry {
 
         // Animation Contract Test (Phase 2)
         let discovered = all_files.len();
-        let mut registered = 0;
         let mut resolvable = 0;
         let mut loadable = 0;
 
         let unique_registered: std::collections::HashSet<_> = self.animations.values().flat_map(|v| v.iter()).collect();
-        registered = unique_registered.len();
+        let registered = unique_registered.len();
 
         for file in &all_files {
             let resolved = Self::resolve_filename(file);
@@ -132,7 +131,7 @@ impl AnimationRegistry {
     pub fn resolve_filename(requested_id: &str) -> String {
         let dir = "C:\\projects\\pet\\playful-pup\\source";
         let path = Path::new(dir);
-        let mut req_id = requested_id.trim();
+        let req_id = requested_id.trim();
 
         // 1. Exact file match bypass
         if req_id.ends_with(".fbx") {

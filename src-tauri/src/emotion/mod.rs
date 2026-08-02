@@ -97,7 +97,7 @@ fn derive_mood(signal: &ContextSignal) -> (Mood, f32, f32) {
         ContextSignal::SystemUnderLoad { .. } =>
             (Mood::Curious,   0.35, 0.10),
 
-        ContextSignal::BuildInProgress =>
+        ContextSignal::BuildInProgress { .. } =>
             (Mood::Curious,   0.30, 0.20),
 
         ContextSignal::LongSession { .. } =>

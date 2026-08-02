@@ -25,6 +25,9 @@ impl FileObserver {
                 watcher.watch(Path::new(&watch_path), RecursiveMode::Recursive)
                     .expect("Failed to watch directory");
                     
+                let mut last_notified: std::collections::HashMap<String, std::time::Instant> = std::collections::HashMap::new();
+                let debounce_dur = std::time::Duration::from_secs(2);
+                    
                 for res in notify_rx {
                     if let Ok(Event { kind, paths, .. }) = res {
                         println!("notify event: {:?}", kind);
@@ -34,6 +37,14 @@ impl FileObserver {
                                     if path_str.contains("\\target\\") || path_str.contains("\\.git\\") || path_str.contains("\\node_modules\\") || path_str.ends_with(".log") {
                                         continue;
                                     }
+                                    let now = std::time::Instant::now();
+                                    if let Some(&last) = last_notified.get(path_str) {
+                                        if now.duration_since(last) < debounce_dur {
+                                            continue;
+                                        }
+                                    }
+                                    last_notified.insert(path_str.to_string(), now);
+                                    
                                     let snippet = std::fs::read_to_string(path_str).ok().map(|c| {
                                         if c.len() > 1000 {
                                             format!("{}...", &c[..1000])

@@ -71,7 +71,7 @@ impl ContextInterpreter {
             }
 
             RawObservation::ProcessLongRunning { .. } => {
-                out.push((ContextSignal::BuildInProgress, 0.60));
+                out.push((ContextSignal::BuildInProgress { id: self.current_build_id }, 0.60));
             }
 
             RawObservation::UserIdleSeconds { secs } => {
