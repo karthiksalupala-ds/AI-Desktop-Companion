@@ -45,10 +45,6 @@ fn calculate_target_x(app: &AppHandle, win_x: i32, win_w: i32) -> i32 {
             let screen_w = monitor.size().width as i32;
             let pet_w = window.outer_size().unwrap_or(tauri::PhysicalSize { width: 360, height: 240 }).width as i32;
             let margin = (40.0 * scale_factor).round() as i32;
-
-            println!("[NAV-DEBUG] Active window bounds: x={}, width={}", win_x, win_w);
-            println!("[NAV-DEBUG] Pet window size: width={}", pet_w);
-
             let space_left = win_x;
             let space_right = screen_w - (win_x + win_w);
             
@@ -61,16 +57,8 @@ fn calculate_target_x(app: &AppHandle, win_x: i32, win_w: i32) -> i32 {
                 // pet is to the left of the active window. Stop at Edge's left - petWidth - margin
                 ("LEFT", win_x - pet_w - margin)
             };
-
-            println!("[NAV-DEBUG] Desired side: {}", desired_side);
-            println!("[NAV-DEBUG] Raw target X: {}", raw_target_x);
-
             let clamped_target_x = raw_target_x.clamp(margin, (screen_w - pet_w - margin).max(margin));
-            println!("[NAV-DEBUG] Clamped target X: {}", clamped_target_x);
-            println!("[NAV-DEBUG] Final physical target X: {}", clamped_target_x);
-
             logical_target_x = (clamped_target_x as f64 / scale_factor).round() as i32;
-            println!("[NAV-DEBUG] Final logical target X: {}", logical_target_x);
         }
     }
     
@@ -723,22 +711,9 @@ impl BrainCoordinator {
             || app_lower.contains("rustrover") 
             || app_lower.contains("cursor");
 
-        println!("[NAV-DEBUG] ActiveWindowChanged");
-        println!("[NAV-DEBUG] app={}", app_name);
-        println!("[NAV-DEBUG] navigation_required={}", is_contextual);
-
-        if !is_contextual {
-            println!("[NAV-DEBUG] reason=App is not a browser or IDE");
-        } else if win_w <= 0 {
-            println!("[NAV-DEBUG] reason=Invalid window width");
-        } else {
-            println!("[NAV-DEBUG] reason=Contextual application detected");
-            
+        if is_contextual && win_w > 0 {
             // calculate_target_x now returns the logical target X directly
             let logical_target_x = calculate_target_x(&self.app, win_x, win_w);
-            
-            println!("[NAV-DEBUG] targetX={}", logical_target_x);
-            println!("[NAV-DEBUG] targetY={}", 0);
             
             #[derive(serde::Serialize, Clone)]
             #[serde(rename_all = "camelCase")]
@@ -753,7 +728,6 @@ impl BrainCoordinator {
                 target_y: 0,
                 behavior: "AutonomousNavigation".to_string(),
             });
-            println!("[NAV-DEBUG] navigate-to-window emitted=true");
         }
     }
 }

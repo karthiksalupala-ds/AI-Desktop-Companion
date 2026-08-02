@@ -146,6 +146,41 @@ impl ContextInterpreter {
                 out.push((ContextSignal::UserActive, 1.0));
             }
 
+            RawObservation::IdeEvent { payload } => {
+                match payload.r#type.as_str() {
+                    "save" => {
+                        if let Some(file) = &payload.file {
+                            out.push((ContextSignal::WritingCode { 
+                                file: file.clone(), 
+                                snippet: payload.content.clone() 
+                            }, 0.95));
+                            out.push((ContextSignal::Coding, 0.90));
+                        }
+                    }
+                    "active_file" => {
+                        out.push((ContextSignal::Coding, 0.80));
+                    }
+                    "build" | "terminal" => {
+                        out.push((ContextSignal::UsingTerminal, 0.70));
+                        if let Some(cmd) = &payload.command {
+                            let lower = cmd.to_lowercase();
+                            if lower.contains("git push") || lower.contains("git commit") {
+                                // Treat git pushes/commits as completed tasks for celebration
+                                out.push((ContextSignal::BuildSucceeded { id: 9999 }, 0.90));
+                            } else if lower.contains("build") || lower.contains("dev") {
+                                out.push((ContextSignal::BuildInProgress { id: 9998 }, 0.85));
+                            }
+                        }
+                    }
+                    "diagnostic" => {
+                        if payload.severity.as_deref() == Some("error") {
+                            out.push((ContextSignal::UserFrustrated { confidence: 0.40 }, 0.40)); 
+                        }
+                    }
+                    _ => {}
+                }
+            }
+
             _ => {}
         }
 

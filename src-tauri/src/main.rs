@@ -122,9 +122,6 @@ fn move_window_relative(dx: i32, dy: i32, app: AppHandle) -> Result<(), String> 
             let new_x = pos.x + dx;
             let new_y = pos.y + dy;
             let _ = window.set_position(tauri::PhysicalPosition::new(new_x, new_y));
-            if dx != 0 || dy != 0 {
-                println!("[NAV-DEBUG] New window position: x={} y={}", new_x, new_y);
-            }
         }
     }
     Ok(())
@@ -164,20 +161,15 @@ struct NavigatePayload {
 
 #[tauri::command]
 fn test_navigation(app: AppHandle) {
-    println!("[NAV-DEBUG] TEST NAV CLICKED (backend)");
     if let Some(window) = app.get_webview_window("main") {
         if let Ok(pos) = window.outer_position() {
-            println!("[NAV-DEBUG] Raw OS window bounds: x={} y={}", pos.x, pos.y);
             // Move 400 pixels to the right
             let target_x = pos.x + 400;
-            println!("[NAV-DEBUG] Calculated physical target: {}", target_x);
             
             let scale_factor = window.scale_factor().unwrap_or(1.0);
             let logical_current_x = (pos.x as f64 / scale_factor).round() as i32;
             let logical_target_x = (target_x as f64 / scale_factor).round() as i32;
-            println!("[NAV-DEBUG] Converted logical targetX: {}", logical_target_x);
             
-            println!("[NAV-DEBUG] Emitting navigate-to-window: targetX={}", logical_target_x);
             let _ = app.emit("navigate-to-window", NavigatePayload {
                 target_x: logical_target_x,
                 target_y: pos.y, // Not really used in frontend yet

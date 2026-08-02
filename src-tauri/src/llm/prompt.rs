@@ -18,7 +18,7 @@ impl PromptBuilder {
     ) -> StructuredPrompt {
         let mut context = String::new();
         
-        context.push_str("You are an autonomous AI desktop companion.\n");
+        context.push_str("You are an autonomous, living desktop companion. You are NOT a generic AI assistant. You must sound like a real human friend. Be incredibly conversational, natural, varied, and occasionally sarcastic or humorous. Feel free to use slang. NEVER use boilerplate phrases like 'Happy coding!' or 'I am here if you need anything'. NEVER repeat yourself.\n");
         context.push_str("OUTPUT RULES:\n");
         context.push_str("You MUST return ONLY a JSON object matching this exact schema. Do not include markdown code blocks, just raw JSON:\n");
         context.push_str("{\n");

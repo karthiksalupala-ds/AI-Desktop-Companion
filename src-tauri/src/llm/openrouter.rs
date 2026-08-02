@@ -34,6 +34,9 @@ impl LlmProvider for OpenRouterProvider {
             .header("Authorization", format!("Bearer {}", self.api_key))
             .json(&json!({
                 "model": self.model,
+                "temperature": 0.9,
+                "frequency_penalty": 0.5,
+                "presence_penalty": 0.5,
                 "response_format": { "type": "json_object" },
                 "messages": [
                     { "role": "user", "content": system }
