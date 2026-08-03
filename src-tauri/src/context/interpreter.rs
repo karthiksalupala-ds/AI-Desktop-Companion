@@ -112,7 +112,7 @@ impl ContextInterpreter {
                     out.push((ContextSignal::BrowsingWeb, 0.95));
                     println!("[CONTEXT-DEBUG] app={} → BrowsingWeb", app_name);
                 } else if app_lower.contains("code") || app_lower.contains("idea") || app_lower.contains("ide") || app_lower.contains("rustrover") || app_lower.contains("cursor") {
-                    out.push((ContextSignal::Coding, 0.95));
+                    out.push((ContextSignal::Coding { app_name: app_name.clone(), title: title.clone() }, 0.95));
                     println!("[CONTEXT-DEBUG] app={} → Coding", app_name);
                 } else if app_lower.contains("powershell") || app_lower.contains("bash") || app_lower.contains("terminal") || app_lower.contains("cmd") || app_lower.contains("windows terminal") {
                     out.push((ContextSignal::UsingTerminal, 0.95));
@@ -120,7 +120,7 @@ impl ContextInterpreter {
                 } 
                 // 2. Fallback to title parsing
                 else if lower.contains("visual studio") || lower.contains("vscode") || lower.contains("intellij") || lower.contains("rustrover") || lower.contains("cursor") || lower.contains("ide") {
-                    out.push((ContextSignal::Coding, 0.85));
+                    out.push((ContextSignal::Coding { app_name: app_name.clone(), title: title.clone() }, 0.85));
                     println!("[CONTEXT-DEBUG] title={} → Coding", title);
                 } else if lower.contains("powershell") || lower.contains("bash") || lower.contains("terminal") || lower.contains("cmd") || lower.contains("command prompt") {
                     out.push((ContextSignal::UsingTerminal, 0.85));
@@ -137,13 +137,31 @@ impl ContextInterpreter {
                     .unwrap_or_default()
                     .to_string_lossy()
                     .to_string();
-                out.push((ContextSignal::WritingCode { file: file_name, snippet: snippet.clone() }, 0.95));
-                out.push((ContextSignal::Coding, 0.70));
+                out.push((ContextSignal::WritingCode { file: file_name.clone(), snippet: snippet.clone() }, 0.95));
+                out.push((ContextSignal::Coding { app_name: "Editor".to_string(), title: file_name }, 0.70));
             }
 
             RawObservation::UserMessage { text } => {
                 out.push((ContextSignal::UserChat { text: text.clone() }, 1.0));
-                out.push((ContextSignal::UserActive, 1.0));
+            }
+            RawObservation::AiMessage { text } => {
+                out.push((ContextSignal::AiChat { text: text.clone() }, 1.0));
+            }
+            RawObservation::MemoryUpdate { payload } => {
+                if let Ok(update) = serde_json::from_str(&payload) {
+                    out.push((ContextSignal::MemoryUpdate { payload: update }, 1.0));
+                }
+            }
+            RawObservation::StateTransition { next_state } => {
+                let state = match next_state.as_str() {
+                    "Understanding" => crate::memory::session::JarvisState::Understanding,
+                    "Engaged" => crate::memory::session::JarvisState::Engaged,
+                    "WaitingForUser" => crate::memory::session::JarvisState::WaitingForUser,
+                    "FollowingUp" => crate::memory::session::JarvisState::FollowingUp,
+                    "Working" => crate::memory::session::JarvisState::Working,
+                    _ => crate::memory::session::JarvisState::Observing,
+                };
+                out.push((ContextSignal::StateTransition { next_state: state }, 1.0));
             }
 
             RawObservation::IdeEvent { payload } => {
@@ -154,11 +172,12 @@ impl ContextInterpreter {
                                 file: file.clone(), 
                                 snippet: payload.content.clone() 
                             }, 0.95));
-                            out.push((ContextSignal::Coding, 0.90));
+                            out.push((ContextSignal::Coding { app_name: "IDE".to_string(), title: file.clone() }, 0.90));
                         }
                     }
                     "active_file" => {
-                        out.push((ContextSignal::Coding, 0.80));
+                        let file_title = payload.file.clone().unwrap_or_else(|| "Unknown".to_string());
+                        out.push((ContextSignal::Coding { app_name: "IDE".to_string(), title: file_title }, 0.80));
                     }
                     "build" | "terminal" => {
                         out.push((ContextSignal::UsingTerminal, 0.70));

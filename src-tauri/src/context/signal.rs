@@ -20,9 +20,12 @@ pub enum ContextSignal {
     UserActive,
     
     // ── Agency Signals ──────────────────────────────────────────────────────
-    Coding,
+    Coding { app_name: String, title: String },
     UsingTerminal,
     BrowsingWeb,
     WritingCode         { file: String, snippet: Option<String> },
     UserChat            { text: String },
+    AiChat              { text: String },
+    MemoryUpdate        { payload: crate::memory::task::TaskStateUpdate },
+    StateTransition     { next_state: crate::memory::session::JarvisState },
 }

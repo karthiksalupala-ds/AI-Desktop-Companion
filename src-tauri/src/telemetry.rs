@@ -102,7 +102,7 @@ pub enum AdkEvent {
     LlmSkipped { behavior: String, reason: String },
     
     #[serde(rename = "llm_response")]
-    LlmResponse { behavior: String, latency_ms: u64, speech: String, intent: String, emotion: String, should_speak: bool },
+    LlmResponse { behavior: String, latency_ms: u64, action: String, speech: Option<String>, intent: String, emotion: String },
     
     #[serde(rename = "llm_error")]
     LlmError { behavior: String, error: String },

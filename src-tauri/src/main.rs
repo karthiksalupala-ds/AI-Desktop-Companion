@@ -140,12 +140,15 @@ fn send_user_message(text: String, state: State<'_, AppState>) {
 #[tauri::command]
 fn user_query(text: String, state: State<'_, AppState>) {
     if !text.trim().is_empty() {
+        println!("[JARVIS-DEBUG] USER_QUERY_RECEIVED: \"{}\"", text);
         if let Ok(mut pending) = state.pending_user_query.lock() {
             if let Some(ref old_query) = *pending {
-                eprintln!("Overwriting unconsumed user query: {}", old_query);
+                eprintln!("[JARVIS-DEBUG] WARNING: Overwriting unconsumed user query: {}", old_query);
             }
-            *pending = Some(text);
+            *pending = Some(text.clone());
         }
+        // Also emit as UserMessage so UserChat signal is populated in the context
+        let _ = state.obs_tx.send(RawObservation::UserMessage { text });
         // Force the brain loop to wake up immediately and process the override
         let _ = state.obs_tx.send(RawObservation::UserResumed);
     }

@@ -19,6 +19,42 @@ use std::{
 };
 use tauri::{AppHandle, Emitter, Manager};
 
+// ── Response Quality Validation ─────────────────────────────────────────────
+// Runs BEFORE any speech is sent to TTS/frontend.
+// Returns Ok(()) if clean, Err(reason) if the response should be rejected.
+fn validate_response(text: &str) -> Result<(), String> {
+    if text.trim().is_empty() {
+        return Err("empty_response".to_string());
+    }
+
+    // 1. Detect Unicode replacement chars or raw control chars (encoding corruption)
+    if text.contains('\u{FFFD}') || text.chars().any(|c| c.is_control() && c != '\n' && c != '\t') {
+        return Err("unicode_corruption".to_string());
+    }
+
+    // 2. Detect inline uppercase blobs mid-word (e.g. "that'sECTOR", "fixedECT")
+    // Pattern: a lowercase char directly followed by 3+ uppercase chars
+    let chars: Vec<char> = text.chars().collect();
+    for i in 1..chars.len().saturating_sub(2) {
+        if chars[i - 1].is_lowercase()
+            && chars[i].is_uppercase()
+            && chars[i + 1].is_uppercase()
+            && i + 2 < chars.len()
+            && chars[i + 2].is_uppercase()
+        {
+            return Err(format!("garbled_uppercase_blob_at_char_{}", i));
+        }
+    }
+
+    // 3. Reject responses that are suspiciously short and contain no sentence-ending punctuation
+    let trimmed = text.trim();
+    if trimmed.len() < 6 && !trimmed.ends_with(['.', '?', '!', '…']) {
+        return Err("truncated_fragment".to_string());
+    }
+
+    Ok(())
+}
+
 // ── Tauri events emitted to the frontend ────────────────────────────────────
 
 #[derive(Debug, Clone, Serialize)]
@@ -89,6 +125,7 @@ pub struct BrainCoordinator {
     pending_user_query: Arc<Mutex<Option<String>>>,
     pending_critical_event: Arc<Mutex<Option<String>>>,
     last_behavior_time: Option<Instant>,
+    last_ambient_tick: Option<Instant>,
 }
 
 impl BrainCoordinator {
@@ -122,6 +159,7 @@ impl BrainCoordinator {
             pending_user_query,
             pending_critical_event,
             last_behavior_time: None,
+            last_ambient_tick: None,
         }
     }
 
@@ -142,6 +180,10 @@ impl BrainCoordinator {
                         crate::fusion::FusionUpdate::Signals(signals) => {
                             // Each significant signal updates emotion and may trigger a brain tick
                             for signal in &signals {
+                            println!(
+                                "[JARVIS-DEBUG] CONTEXT_TRIGGER_RECEIVED context={:?}",
+                                signal
+                            );
                                 println!(
                                     "{} Context: {:?}",
                                     chrono::Local::now().format("[%H:%M:%S]"),
@@ -153,6 +195,20 @@ impl BrainCoordinator {
                                     signal: format!("{:?}", signal),
                                     confidence: 1.0, // signals that reach here already passed 0.60 gate
                                 });
+
+                                // Process instantaneous events directly
+                                match signal {
+                                    crate::context::signal::ContextSignal::AiChat { text } => {
+                                        self.memory.session.add_message("Byte", text);
+                                    }
+                                    crate::context::signal::ContextSignal::MemoryUpdate { payload } => {
+                                        self.memory.session.update_task_state(payload.clone());
+                                    }
+                                    crate::context::signal::ContextSignal::StateTransition { next_state } => {
+                                        self.memory.session.set_state(next_state.clone());
+                                    }
+                                    _ => {}
+                                }
 
                                 let prev_mood = self.emotion.state().mood.label().to_string();
                                 self.emotion.process_signal(signal);
@@ -168,6 +224,23 @@ impl BrainCoordinator {
                                     });
                                 }
 
+                                let is_ambient = matches!(
+                                    signal,
+                                    crate::context::signal::ContextSignal::Coding { .. }
+                                        | crate::context::signal::ContextSignal::UsingTerminal
+                                );
+
+                                if is_ambient {
+                                    if let Some(last) = self.last_ambient_tick {
+                                        if last.elapsed() < Duration::from_secs(30) {
+                                            println!("[JARVIS-DEBUG] CONTEXT_DEBOUNCED context={:?}", signal);
+                                            continue;
+                                        }
+                                    }
+                                    self.last_ambient_tick = Some(Instant::now());
+                                }
+
+                                println!("[JARVIS-DEBUG] CONTEXT_REASONING_START");
                                 let t0 = Instant::now();
                                 self.execute_brain_tick("observation");
                                 let _ = t0; // duration logged inside execute_brain_tick
@@ -221,8 +294,12 @@ impl BrainCoordinator {
     // Tier 1: Critical events (build failed, crash, error) — wins unless Tier 0 is pending.
     // Tier 2+: Existing score-based ambient behaviors — unchanged.
 
+    // Removed process_context_signals since transient events are processed synchronously in the main loop.
+
+
     fn execute_brain_tick(&mut self, tick_type: &str) {
         let t0 = Instant::now();
+
 
         // Startup greeting (only once per session)
         if !self.startup_greeted && !self.memory.session.greeted_today {
@@ -236,12 +313,33 @@ impl BrainCoordinator {
             return;
         }
 
+        // State Lifecycle: Handle WaitingForUser timeout (60 seconds)
+        if self.memory.session.interaction_state == crate::memory::session::JarvisState::WaitingForUser {
+            if self.memory.session.state_entered_at.elapsed() > Duration::from_secs(60) {
+                self.memory.session.set_state(crate::memory::session::JarvisState::Observing);
+            }
+        }
+
         // Decide behavior (Overrides first, then score-based)
         let mut override_decision = None;
         if let Ok(mut pending) = self.pending_user_query.lock() {
             if let Some(query) = pending.take() {
+                println!("[JARVIS-DEBUG] USER_QUERY_MEMORY: Injecting into transcript: \"{}\"", query);
                 // Manually inject query into context so LLM responds to it
                 self.memory.session.add_message("User", &query);
+                println!("[JARVIS-DEBUG] USER_QUERY_CONTEXT: transcript_len={}, task={:?}, recent_problem={:?}",
+                    self.memory.session.transcript.len(),
+                    self.memory.session.task_state.current_task,
+                    self.memory.session.task_state.recent_problem
+                );
+                
+                // Transition state to Engaged (or FollowingUp if already interacting)
+                if self.memory.session.interaction_state == crate::memory::session::JarvisState::WaitingForUser {
+                    self.memory.session.set_state(crate::memory::session::JarvisState::FollowingUp);
+                } else {
+                    self.memory.session.set_state(crate::memory::session::JarvisState::Engaged);
+                }
+
                 override_decision = Some(crate::decision::DecisionResult {
                     behavior: BehaviorKind::ConversationalReply,
                     weight: f32::MAX, // Sentinel value for deterministic override
@@ -259,6 +357,17 @@ impl BrainCoordinator {
                         explanation: format!("Overridden by critical event: {}", event),
                     });
                 }
+            }
+        }
+
+        // Interruption Policy: Do not interrupt active typing with ambient behaviors!
+        if override_decision.is_none() {
+            let is_typing = self.world_state.active_signals.iter().any(|sig| {
+                matches!(sig, crate::context::signal::ContextSignal::WritingCode { .. } | crate::context::signal::ContextSignal::Coding { .. })
+            });
+            if is_typing {
+                // If they are actively writing code, do not disrupt them.
+                return;
             }
         }
 
@@ -358,13 +467,13 @@ impl BrainCoordinator {
             }
 
             // Execute behavior
+            println!("[JARVIS-DEBUG] CONTEXT_ACTION action={} is_override={}", result.behavior.label(), result.weight == f32::MAX);
             self.dispatch_behavior(result.behavior);
             self.last_behavior_time = Some(Instant::now());
         } else {
-            // Should I react? gate returned None
+            // DecisionEngine returned None — Brain evaluated and chose to stay silent (WAIT)
             println!(
-                "{} Brain: Decision below threshold, remaining silent.",
-                chrono::Local::now().format("[%H:%M:%S]")
+                "[JARVIS-DEBUG] CONTEXT_ACTION action=WAIT reason=score_below_threshold"
             );
         }
 
@@ -399,16 +508,16 @@ impl BrainCoordinator {
         if uses_llm {
             if let Some(orch) = &self.orchestrator {
                 let task = match behavior {
-                    BehaviorKind::ExplainError => "Generate ONE natural conversational response under 30 words explaining the recent error. Do not repeat previous phrases.",
-                    BehaviorKind::SuggestCode => "You are pairing with the user. Looking at the code snippet they just wrote, provide ONE short, insightful coding suggestion, best practice, or observation (under 20 words). Do not just restate what they wrote.",
-                    BehaviorKind::CommentOnActivity => "Generate a short, friendly comment (under 15 words) about what the user is currently doing on their screen based on the context. Do not repeat previous phrases.",
-                    BehaviorKind::Greet => "Generate a short, friendly greeting (under 15 words) to welcome the user.",
-                    BehaviorKind::CheckIn => "Generate a short check-in message (under 15 words) to see how the user is doing.",
-                    BehaviorKind::Encourage => "Generate a short, encouraging message (under 15 words) to keep the user motivated.",
-                    BehaviorKind::Comfort => "Generate a short, comforting message (under 15 words) because something went wrong or the user is frustrated.",
-                    BehaviorKind::Celebrate => "Generate a short celebratory message (under 15 words) for a success or build completion.",
-                    BehaviorKind::Warn => "Generate a short warning message (under 15 words) about a potential issue.",
-                    _ => "Generate ONE natural conversational response under 30 words. Do not repeat previous phrases.",
+                    BehaviorKind::ExplainError => "Trigger: A critical error or crash just occurred. Determine the best JarvisAction to help or inform the user.",
+                    BehaviorKind::SuggestCode => "Trigger: The user is writing code. Determine if you should offer a short hint, OR if you should just WAIT silently.",
+                    BehaviorKind::CommentOnActivity => "Trigger: The user is working. Decide whether to make a brief casual observation, OR just WAIT.",
+                    BehaviorKind::Greet => "Trigger: The user just started a session. Decide whether to GREET them.",
+                    BehaviorKind::CheckIn => "Trigger: The user has been working for a while. Decide whether to check in and ASK how it's going.",
+                    BehaviorKind::Encourage => "Trigger: The user is making progress. Decide whether to encourage them.",
+                    BehaviorKind::Comfort => "Trigger: The user is struggling. Decide how to help or comfort them.",
+                    BehaviorKind::Celebrate => "Trigger: The user succeeded. Decide how to celebrate.",
+                    BehaviorKind::Warn => "Trigger: A potential issue was detected. Decide if you should WARN the user.",
+                    _ => "Trigger: The user asked a question or a general event occurred. Choose a JarvisAction to respond naturally.",
                 };
 
                 let prompt = PromptBuilder::build(
@@ -441,9 +550,13 @@ impl BrainCoordinator {
                     prompt_chars: prompt.context.len() + prompt.task.len(),
                 });
 
+                if self.memory.session.interaction_state == crate::memory::session::JarvisState::Observing {
+                    self.memory.session.set_state(crate::memory::session::JarvisState::Understanding);
+                }
+
                 println!(
-                    "{} LLM: Requesting generation via Orchestrator...",
-                    chrono::Local::now().format("[%H:%M:%S]")
+                    "[JARVIS-DEBUG] JARVIS_REASONING_START: behavior={}, prompt_chars={}",
+                    behavior.label(), prompt.context.len() + prompt.task.len()
                 );
                 let requested = orch.request_llm(prompt, move |res| {
                     let ts = chrono::Local::now().format("[%H:%M:%S]").to_string();
@@ -451,17 +564,26 @@ impl BrainCoordinator {
 
                     match res {
                         Ok(decision) => {
-                            println!("{} LLM Decision: {:?}", ts, decision);
+                            println!("[JARVIS-DEBUG] JARVIS_ACTION: action={}, speech={:?}, intent={}, reason={}",
+                                decision.action, decision.speech, decision.intent, decision.reason);
 
                             // ADK: LLM response
                             adk.emit(AdkEvent::LlmResponse {
                                 behavior: behavior_label.clone(),
                                 latency_ms,
+                                action: decision.action.clone(),
                                 speech: decision.speech.clone(),
                                 intent: decision.intent.clone(),
                                 emotion: decision.emotion.clone(),
-                                should_speak: decision.should_speak,
                             });
+
+                            // Apply memory updates if any
+                            if let Some(mem_update) = decision.memory_update.clone() {
+                                println!("[JARVIS-DEBUG] JARVIS_MEMORY_UPDATED: {:?}", mem_update);
+                                if let Ok(payload) = serde_json::to_string(&mem_update) {
+                                    let _ = obs_tx.send(RawObservation::MemoryUpdate { payload });
+                                }
+                            }
 
                             // Map LLM Intent back to a BehaviorKind to select animation
                             let mapped_behavior = match decision.intent.as_str() {
@@ -477,30 +599,95 @@ impl BrainCoordinator {
                                 _ => behavior,
                             };
 
-                            let final_animation = animation_registry.select(mapped_behavior);
-
                             // ADK: Animation selected
+                            let selected_animation = animation_registry.select(mapped_behavior.clone());
                             adk.emit(AdkEvent::AnimationSelected {
                                 behavior: mapped_behavior.label().to_string(),
-                                animation: final_animation.clone(),
+                                animation: selected_animation.clone(),
                                 pool_size: 0, // registry doesn't expose pool size externally
                             });
 
-                            let action = BrainActionEvent {
-                                animation: final_animation,
-                                thought: Some(decision.speech.clone()),
+                            let action_event = BrainActionEvent {
+                                animation: selected_animation,
+                                thought: decision.speech.clone(),
                                 behavior: behavior_label.clone(),
-                                mood: decision.emotion,
+                                mood: decision.emotion.clone(),
                             };
+                            let _ = app.emit("brain-action", &action_event);
 
-                            let _ = app.emit("brain-action", &action);
+                            // Handle JARVIS Actions
+                            match decision.action.as_str() {
+                                "WAIT" => {
+                                    println!("[JARVIS-DEBUG] JARVIS_ACTION_EXECUTED: WAIT (staying silent)");
+                                    let _ = obs_tx.send(RawObservation::StateTransition { next_state: "Observing".to_string() });
+                                }
+                                "NAVIGATE" => {
+                                    println!("{} LLM Action: NAVIGATE", ts);
+                                    let safe_x = (win_x + win_w + 50).max(0);
+                                    let safe_y = (win_y + win_h - 200).max(0);
 
-                            if decision.should_speak {
-                                println!("{} Voice: Spoken via LLM", ts);
-                                let _ = obs_tx.send(RawObservation::AiMessage {
-                                    text: decision.speech.clone(),
-                                });
-                                voice.speak(decision.speech);
+                                    #[derive(serde::Serialize, Clone)]
+                                    #[serde(rename_all = "camelCase")]
+                                    struct NavPayload {
+                                        target_x: f32,
+                                        target_y: f32,
+                                    }
+
+                                    let _ = app.emit(
+                                        "navigate",
+                                        NavPayload {
+                                            target_x: safe_x as f32,
+                                            target_y: safe_y as f32,
+                                        },
+                                    );
+                                    
+                                    if let Some(text) = decision.speech {
+                                        let _ = obs_tx.send(RawObservation::AiMessage { text: text.clone() });
+                                        voice.speak(text);
+                                    }
+                                }
+                                "ACT" | "USE_TOOL" => {
+                                    println!("[JARVIS-DEBUG] JARVIS_ACTION_EXECUTED: ACT/USE_TOOL");
+                                    let _ = obs_tx.send(RawObservation::StateTransition { next_state: "Working".to_string() });
+                                    if let Some(text) = decision.speech {
+                                        match validate_response(&text) {
+                                            Ok(()) => {
+                                                println!("[JARVIS-DEBUG] RESPONSE_VALIDATION passed=true reason=ok");
+                                                println!("[JARVIS-DEBUG] JARVIS_RESPONSE: \"{}\"", text);
+                                                let _ = obs_tx.send(RawObservation::AiMessage { text: text.clone() });
+                                                voice.speak(text);
+                                            }
+                                            Err(reason) => {
+                                                println!("[JARVIS-DEBUG] RESPONSE_VALIDATION passed=false reason={}", reason);
+                                                eprintln!("[JARVIS] Rejected corrupted speech: {} | Raw: {:?}", reason, text);
+                                            }
+                                        }
+                                    }
+                                }
+                                "SPEAK" | "ASK" | "ANSWER" | _ => {
+                                    println!("[JARVIS-DEBUG] JARVIS_ACTION_EXECUTED: {}", decision.action);
+                                    let _ = obs_tx.send(RawObservation::StateTransition { next_state: "WaitingForUser".to_string() });
+                                    if let Some(text) = decision.speech {
+                                        match validate_response(&text) {
+                                            Ok(()) => {
+                                                println!("[JARVIS-DEBUG] RESPONSE_VALIDATION passed=true reason=ok");
+                                                println!("[JARVIS-DEBUG] JARVIS_RESPONSE: \"{}\"", text);
+                                                let _ = obs_tx.send(RawObservation::AiMessage { text: text.clone() });
+                                                voice.speak(text);
+                                            }
+                                            Err(reason) => {
+                                                println!("[JARVIS-DEBUG] RESPONSE_VALIDATION passed=false reason={}", reason);
+                                                eprintln!("[JARVIS] Rejected corrupted speech: {} | Raw: {:?}", reason, text);
+                                                // Emit a neutral fallback rather than presenting corrupted text
+                                                let fallback = "Hmm, let me think about that again.".to_string();
+                                                let _ = obs_tx.send(RawObservation::AiMessage { text: fallback.clone() });
+                                                voice.speak(fallback);
+                                            }
+                                        }
+                                    } else {
+                                        println!("[JARVIS-DEBUG] JARVIS_RESPONSE: (no speech — silent action)");
+                                    }
+                                }
                             }
                         }
                         Err(e) => {

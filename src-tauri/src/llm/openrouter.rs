@@ -20,13 +20,13 @@ impl OpenRouterProvider {
         })
     }
 }
-use crate::llm::provider::{LlmProvider, StructuredPrompt, LlmDecision};
+use crate::llm::provider::{LlmProvider, StructuredPrompt, JarvisAction};
 
 impl LlmProvider for OpenRouterProvider {
     fn generate_response<'a>(
         &'a self,
         prompt: &'a StructuredPrompt,
-    ) -> Pin<Box<dyn Future<Output = Result<LlmDecision, String>> + Send + 'a>> {
+    ) -> Pin<Box<dyn Future<Output = Result<JarvisAction, String>> + Send + 'a>> {
         let system = format!("{}\n\nTask: {}", prompt.context, prompt.task);
         
         let req = self.client
@@ -51,7 +51,7 @@ impl LlmProvider for OpenRouterProvider {
                 .as_str()
                 .ok_or_else(|| format!("Invalid response format: {}", data))?;
                 
-            let decision: LlmDecision = serde_json::from_str(content.trim())
+            let decision: JarvisAction = serde_json::from_str(content.trim())
                 .map_err(|e| format!("Failed to parse JSON decision: {} (Raw: {})", e, content))?;
 
             Ok(decision)
