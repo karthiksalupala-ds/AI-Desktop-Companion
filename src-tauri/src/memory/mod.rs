@@ -1,10 +1,11 @@
 pub mod long_term;
 pub mod session;
 pub mod short_term;
-
+pub mod task;
 pub use long_term::LongTermMemory;
 pub use session::SessionMemory;
 pub use short_term::{MemoryEvent, ShortTermMemory};
+pub use task::{TaskState, TaskStateUpdate};
 
 /// Unified memory bank owning all three memory stores.
 pub struct MemoryBank {

@@ -4,13 +4,17 @@ use std::pin::Pin;
 
 use serde::{Deserialize, Serialize};
 
+use crate::memory::task::TaskStateUpdate;
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct LlmDecision {
-    #[serde(rename = "shouldSpeak")]
-    pub should_speak: bool,
+pub struct JarvisAction {
+    pub action: String, // "SPEAK", "ASK", "ACT", "USE_TOOL", "WAIT", "NAVIGATE"
+    pub speech: Option<String>,
+    pub tool_name: Option<String>,
+    pub tool_args: Option<serde_json::Value>,
+    pub memory_update: Option<TaskStateUpdate>,
     pub emotion: String,
     pub intent: String,
-    pub speech: String,
     pub reason: String,
 }
 
@@ -25,5 +29,5 @@ pub trait LlmProvider: Send + Sync {
     fn generate_response<'a>(
         &'a self,
         prompt: &'a StructuredPrompt,
-    ) -> Pin<Box<dyn Future<Output = Result<LlmDecision, String>> + Send + 'a>>;
+    ) -> Pin<Box<dyn Future<Output = Result<JarvisAction, String>> + Send + 'a>>;
 }

@@ -143,7 +143,14 @@ impl ContextInterpreter {
 
             RawObservation::UserMessage { text } => {
                 out.push((ContextSignal::UserChat { text: text.clone() }, 1.0));
-                out.push((ContextSignal::UserActive, 1.0));
+            }
+            RawObservation::AiMessage { text } => {
+                out.push((ContextSignal::AiChat { text: text.clone() }, 1.0));
+            }
+            RawObservation::MemoryUpdate { payload } => {
+                if let Ok(update) = serde_json::from_str(&payload) {
+                    out.push((ContextSignal::MemoryUpdate { payload: update }, 1.0));
+                }
             }
 
             RawObservation::IdeEvent { payload } => {

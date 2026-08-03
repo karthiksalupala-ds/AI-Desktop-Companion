@@ -22,6 +22,7 @@ pub struct SessionMemory {
     pub consecutive_fails:     u32,
     pub recent_phrases:        VecDeque<String>,
     pub transcript:            VecDeque<ChatMessage>,
+    pub task_state:            crate::memory::task::TaskState,
 }
 
 impl SessionMemory {
@@ -38,6 +39,7 @@ impl SessionMemory {
             consecutive_fails:     0,
             recent_phrases:        VecDeque::with_capacity(MAX_PHRASE_DEDUP),
             transcript:            VecDeque::with_capacity(20),
+            task_state:            crate::memory::task::TaskState::new(),
         }
     }
 
@@ -57,6 +59,11 @@ impl SessionMemory {
     }
 
     pub fn add_message(&mut self, role: &str, content: &str) {
+        if let Some(last) = self.transcript.back() {
+            if last.role == role && last.content == content {
+                return; // deduplicate
+            }
+        }
         self.transcript.push_back(ChatMessage {
             role: role.to_string(),
             content: content.to_string(),
@@ -87,4 +94,8 @@ impl SessionMemory {
         self.last_celebrated_build_id = Some(build_id);
     }
     pub fn mark_comforted(&mut self) { self.comforted_after_fail = true; }
+
+    pub fn update_task_state(&mut self, update: crate::memory::task::TaskStateUpdate) {
+        self.task_state.update(update);
+    }
 }

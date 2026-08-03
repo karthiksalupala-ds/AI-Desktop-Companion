@@ -25,4 +25,6 @@ pub enum ContextSignal {
     BrowsingWeb,
     WritingCode         { file: String, snippet: Option<String> },
     UserChat            { text: String },
+    AiChat              { text: String },
+    MemoryUpdate        { payload: crate::memory::task::TaskStateUpdate },
 }
