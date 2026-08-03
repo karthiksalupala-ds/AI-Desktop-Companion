@@ -9,6 +9,16 @@ pub struct ChatMessage {
     pub content: String,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum JarvisState {
+    Observing,
+    Understanding,
+    Engaged,
+    WaitingForUser,
+    FollowingUp,
+    Working,
+}
+
 /// Tracks facts about the current work session.
 pub struct SessionMemory {
     pub session_start:         Instant,
@@ -23,6 +33,14 @@ pub struct SessionMemory {
     pub recent_phrases:        VecDeque<String>,
     pub transcript:            VecDeque<ChatMessage>,
     pub task_state:            crate::memory::task::TaskState,
+    
+    // JARVIS Behavior State
+    pub interaction_state:     JarvisState,
+    pub state_entered_at:      Instant,
+    pub conversation_active:   bool,
+    pub last_user_message_at:  Option<Instant>,
+    pub last_pet_response_at:  Option<Instant>,
+    pub conversation_topic:    Option<String>,
 }
 
 impl SessionMemory {
@@ -40,6 +58,13 @@ impl SessionMemory {
             recent_phrases:        VecDeque::with_capacity(MAX_PHRASE_DEDUP),
             transcript:            VecDeque::with_capacity(20),
             task_state:            crate::memory::task::TaskState::new(),
+            
+            interaction_state:     JarvisState::Observing,
+            state_entered_at:      Instant::now(),
+            conversation_active:   false,
+            last_user_message_at:  None,
+            last_pet_response_at:  None,
+            conversation_topic:    None,
         }
     }
 
@@ -71,7 +96,24 @@ impl SessionMemory {
         if self.transcript.len() > 10 {
             self.transcript.pop_front();
         }
+        
+        // Track conversational timing
+        if role == "User" {
+            self.last_user_message_at = Some(Instant::now());
+            self.conversation_active = true;
+        } else if role == "Byte" || role == "Ai" {
+            self.last_pet_response_at = Some(Instant::now());
+        }
     }
+
+    pub fn set_state(&mut self, new_state: JarvisState) {
+        if self.interaction_state != new_state {
+            println!("[JARVIS-DEBUG] STATE_TRANSITION {:?} -> {:?}", self.interaction_state, new_state);
+            self.interaction_state = new_state;
+            self.state_entered_at = Instant::now();
+        }
+    }
+
 
     pub fn on_build_success(&mut self) {
         self.build_count += 1;

@@ -41,6 +41,8 @@ impl PromptBuilder {
             for signal in signals {
                 if let crate::context::signal::ContextSignal::WritingCode { ref file, snippet: Some(ref code) } = signal {
                     context.push_str(&format!("- Writing file: {}\nCode Snippet:\n```\n{}\n```\n", file, code));
+                } else if let crate::context::signal::ContextSignal::Coding { ref app_name, ref title } = signal {
+                    context.push_str(&format!("- Actively coding in {} on {}\n", app_name, title));
                 } else {
                     context.push_str(&format!("- {:?}\n", signal));
                 }
@@ -66,6 +68,11 @@ impl PromptBuilder {
             }
             context.push_str("\n");
         }
+
+        context.push_str(&format!(
+            "Interaction State: {:?}\n(This controls the conversation flow. If in Observing, prefer WAIT unless help is needed. If Engaged/FollowingUp/WaitingForUser, prioritize answering.)\n",
+            memory.session.interaction_state
+        ));
 
         let task_state = &memory.session.task_state;
         context.push_str("\nWorking Memory State:\n");

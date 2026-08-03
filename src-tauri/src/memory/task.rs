@@ -22,19 +22,19 @@ impl TaskState {
 
     pub fn update(&mut self, update: TaskStateUpdate) {
         if let Some(task) = update.current_task {
-            self.current_task = Some(task);
+            if !task.trim().is_empty() { self.current_task = Some(task); }
         }
         if let Some(step) = update.current_step {
-            self.current_step = Some(step);
+            if !step.trim().is_empty() { self.current_step = Some(step); }
         }
         if let Some(action) = update.pending_action {
-            self.pending_action = Some(action);
+            if !action.trim().is_empty() { self.pending_action = Some(action); }
         }
         if let Some(problem) = update.recent_problem {
-            self.recent_problem = Some(problem);
+            if !problem.trim().is_empty() { self.recent_problem = Some(problem); }
         }
         if let Some(context) = update.active_context {
-            self.active_context = Some(context);
+            if !context.trim().is_empty() { self.active_context = Some(context); }
         }
     }
 }

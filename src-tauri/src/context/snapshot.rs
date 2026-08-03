@@ -27,6 +27,17 @@ impl ContextSnapshot {
     }
 
     pub fn add_signal(&mut self, signal: ContextSignal, confidence: f32) {
+        // Do not persist transient event signals
+        if matches!(
+            signal,
+            ContextSignal::AiChat { .. }
+                | ContextSignal::UserChat { .. }
+                | ContextSignal::MemoryUpdate { .. }
+                | ContextSignal::StateTransition { .. }
+        ) {
+            return;
+        }
+
         self.signals.retain(|s| !s.is_expired());
 
         // Replace existing signal of same variant

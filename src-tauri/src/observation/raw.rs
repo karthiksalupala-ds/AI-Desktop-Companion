@@ -58,6 +58,7 @@ pub enum RawObservation {
     AccessibilityEvent    { element: String, action: String },
     TerminalOutput        { window: String, snippet: String },
     MemoryUpdate          { payload: String }, // JSON string of TaskStateUpdate
+    StateTransition       { next_state: String }, // "Observing", "Engaged", etc
 }
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -102,6 +103,7 @@ pub fn obs_kind_label(obs: &RawObservation) -> &'static str {
         RawObservation::MemoryUpdate { .. }       => "MemoryUpdate",
         RawObservation::AccessibilityEvent { .. } => "AccessibilityEvent",
         RawObservation::TerminalOutput { .. }     => "TerminalOutput",
+        RawObservation::StateTransition { .. }    => "StateTransition",
     }
 }
 
